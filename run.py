@@ -140,6 +140,10 @@ if __name__ == '__main__':
     # TimeXer
     parser.add_argument('--patch_len', type=int, default=16, help='patch length')
 
+    # DWT
+    parser.add_argument('--backbone_model', type=str, default='DLinear',
+                        help='model backbone for DWT branches, e.g., DLinear, TSMixer, Transformer, etc.')
+
     args = parser.parse_args()
     if torch.cuda.is_available() and args.use_gpu:
         args.device = torch.device('cuda:{}'.format(args.gpu))
