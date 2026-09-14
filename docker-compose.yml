@@ -16,6 +16,13 @@ services:
       - NVIDIA_DRIVER_CAPABILITIES=compute,utility
       # - http_proxy=http://192.168.8.135:7897 #optional, Modify it to your agent address
       # - https_proxy=http://192.168.8.135:7897 #optional, Modify it to your agent address
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
     # ports:
     #   - "8888:8888"
     #   - "6006:6006"

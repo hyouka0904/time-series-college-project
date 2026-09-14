@@ -1,13 +1,31 @@
-# Time Series Library (TSLib)
+# DWT v.s. CNN as preprocessing on time-series forecasting models
+
+本實驗目標是把 DWT 接到既有的 time-series forecasting backbone 前，驗證這種方法相較於 CNN 前處理、以及不做前處理（baseline），能否穩定帶來效益。
+
+**實驗矩陣**：backbone（DLinear、Transformer、iTransformer）× preprocess（none、DWT、CNN），資料集涵蓋 ETT-small、exchange、weather，共 3x3 組合，分別跑 long-term 與 short-term 兩種預測長度設定。
+
+## 實驗環境
+
+| 項目 | 版本 / 型號 |
+|---|---|
+| OS | Windows（Docker 走 WSL2 backend） |
+| GPU | NVIDIA GeForce RTX 5070 Laptop GPU（Blackwell 架構，`sm_120` / compute capability 12.0） |
+| Python | 3.11 |
+| PyTorch | 2.14.0（`+cu132`，對應 CUDA 13.2） |
+
+> ⚠️ RTX 5070（Blackwell）需要支援 `sm_120` 的 PyTorch build。官方 PyPI 的 `cu132` index 下的 wheel 已驗證可用；**不要**使用 `torch==2.5.1` + `cu121` 組合，該組合不支援 `sm_120`，會導致 CUDA kernel 錯誤或退化成 CPU-only。
+
 ## Getting Started
 
 ### Prepare Data
-You can obtain the well-preprocessed datasets from [[Google Drive]](https://drive.google.com/drive/folders/13Cg1KYOlzM5C7K8gK8NfC-F3EYxkM3D2?usp=sharing), [[Baidu Drive]](https://pan.baidu.com/s/1r3KhGd0Q9PJIUZdfEYoymg?pwd=i9iy) or [[Hugging Face]](https://huggingface.co/datasets/thuml/Time-Series-Library). Then place the downloaded data in the folder `./dataset`.
+
+完整資料集可從 [[Google Drive]](https://drive.google.com/drive/folders/13Cg1KYOlzM5C7K8gK8NfC-F3EYxkM3D2?usp=sharing)、[[Baidu Drive]](https://pan.baidu.com/s/1r3KhGd0Q9PJIUZdfEYoymg?pwd=i9iy) 或 [[Hugging Face]](https://huggingface.co/datasets/thuml/Time-Series-Library) 取得，下載後放到 `./dataset`。本實驗只使用其中的 `ETT-small`、`exchange`、`weather` 三個子集。
 
 ### Installation
+
 1. Clone this repository.
    ```bash
-   git clone https://github.com/thuml/Time-Series-Library.git
+   git clone <this-repo-url>
    cd Time-Series-Library
    ```
 
@@ -17,125 +35,91 @@ You can obtain the well-preprocessed datasets from [[Google Drive]](https://driv
    conda activate tslib
    ```
 
-3. Install Core Dependencies
-   > ⚠️ **CUDA Compatibility Notice**
-   > The torch prebuilt package is **CUDA-version specific**. (See https://pytorch.org/get-started/previous-versions/)
-   > Please make sure to install the package that matches your local CUDA version (e.g., `cu118` or `cu121`).
-   > Recommended: torch==2.5.1
-
+3. Install PyTorch（對應 RTX 5070 / `sm_120`）
    ```bash
-   pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cu121
+   pip install torch --index-url https://download.pytorch.org/whl/cu132
+   ```
 
+4. Install remaining dependencies
+   ```bash
    pip install -r requirements.txt
    ```
 
-4. Install Dependencies for Mamba Model (Required for Time-Series-Library/models/Mamba.py)
-   > ⚠️ **Linux only**
-   > ⚠️ **CUDA Compatibility Notice**
-   > The prebuilt Mamba wheel is **CUDA-version specific**.
-   > Please make sure to install the wheel that matches your local CUDA version
-   > (e.g., `cu11` or `cu12`). Installing a mismatched version may result in
-   > runtime errors or import failures.
-
-   Example for **CUDA 12**:
-
-   ```bash
-   pip install https://github.com/state-spaces/mamba/releases/download/v2.2.6.post3/mamba_ssm-2.2.6.post3+cu12torch2.5cxx11abiFALSE-cp311-cp311-linux_x86_64.whl
-   ```
-
-5. Install Dependencies for Moirai Model (Required for Time-Series-Library/models/Moirai.py)
-   ```bash
-   pip install uni2ts --no-deps
-   ```
-
 ### Docker Deployment
+
+**前置需求**（Windows + Docker Desktop, WSL2 backend）：
+
+- Windows 10/11（保持最新更新）
+- NVIDIA GPU 驅動程式為最新版（支援 WSL 2 GPU Paravirtualization，從 [NVIDIA 官網](https://developer.nvidia.com/cuda/wsl) 下載，不需要另外在 WSL 內裝驅動）
+- WSL 2 核心為最新版
+- Docker Desktop 的 **WSL 2 backend** 已啟用
+
+**檢查目前是否已啟用 GPU 支援**：
+
+1. 更新 WSL 2 核心（在 PowerShell 執行）：
+   ```powershell
+   wsl --update
+   ```
+2. 確認 Docker Desktop 是否使用 WSL 2 backend：打開 Docker Desktop → **Settings → General** → 確認 **「Use the WSL 2 based engine」** 已勾選（新版 Docker Desktop 在支援 WSL 2 的系統上預設就是勾選的，此選項可能不會顯示，代表已啟用）。
+3. 用官方驗證指令實測 GPU 是否真的能被 container 看到：
+   ```bash
+   docker run --rm -it --gpus=all nvcr.io/nvidia/k8s/cuda-sample:nbody nbody -gpu -benchmark
+   ```
+   如果印出你的 GPU 型號（例如 `GeForce RTX 5070 Laptop GPU`）跟模擬結果，代表 GPU 支援已經正常運作，可以跳到下方 build 步驟。
+
+**如果沒有啟用（步驟 2 沒勾選，或步驟 3 抓不到 GPU）**：
+
+1. 到 [NVIDIA 官網](https://developer.nvidia.com/cuda/wsl) 下載並安裝支援 WSL 2 GPU-PV 的最新驅動程式（安裝在 **Windows** 上即可，不用在 WSL 內單獨裝）。
+2. 打開 Docker Desktop → **Settings → General** → 勾選 **「Use the WSL 2 based engine」** → **Apply & Restart**。
+3. 重新執行上面步驟 1 的 `wsl --update`，並重開機。
+4. 重新執行步驟 3 的驗證指令，確認 GPU 能被抓到。
+
+> 這個 GPU-PV 機制是 Docker Desktop 內建的，**不需要**在 WSL 2 裡另外安裝 NVIDIA Container Toolkit——那是給「不用 Docker Desktop、直接在 WSL 2 裡裝原生 Docker Engine」的情境用的。本專案假設你是用 Docker Desktop。
+
+**確認上面驗證通過後**，再 build 本專案的 container：
+
 ```bash
-# Build and start the Docker container in detached mode
-docker compose -f 'Time-Series-Library/docker-compose.yml' up -d --build
+docker compose -f docker-compose.yml up -d --build
 
-# Download / place the dataset into a newly created folder ./dataset at the repository root
-mkdir -p dataset  # create the dataset directory
-
-# Copy the local dataset into the container at /workspace/dataset
+mkdir -p dataset
 docker cp ./dataset tslib:/workspace/dataset
-
-# Enter the running container to continue training / evaluation
 docker exec -it tslib bash
 
-# Switch to the workspace directory inside the container
-cd /workspace
-
-# Run zero-shot forecasting with the pre-trained Moirai model
-python -u run.py \
-  --task_name zero_shot_forecast \   # task type: zero-shot forecasting
-  --is_training 0 \                  # 0 = inference only (no training)
-  --root_path ./dataset/ETT-small/ \ # root directory of the dataset
-  --data_path ETTh1.csv \            # dataset file name
-  --model_id ETTh1_512_96 \          # experiment/model identifier
-  --model Moirai \                   # model name (TimesFM / Moirai)
-  --data ETTh1 \                     # dataset name
-  --features M \                     # multivariate forecasting
-  --seq_len 512 \                    # input sequence length
-  --pred_len 96 \                    # prediction horizon
-  --enc_in 7 \                       # number of input variables
-  --des 'Exp' \                      # experiment description
-  --itr 1                             # number of runs
+# 驗證 GPU 是否正確掛進本專案的 container
+python -c "import torch; print(torch.__version__); print(torch.cuda.is_available()); print(torch.cuda.get_device_name(0))"
 ```
-
 
 ### Quick Test
 
-Quick test for all 5 tasks (1 epoch each):
+> ⚠️ TODO：待環境與下方「執行指令」驗證完成後，補上 long-term / short-term forecast 的 quick test 指令。
+
+## 資料集說明
+
+- **ETT-small**（`ETTh1` / `ETTh2` / `ETTm1` / `ETTm2`）：電力變壓器資料集（Electricity Transformer Temperature），涵蓋 2016/07–2018/07。每筆記錄包含 7 個特徵：1 個油溫（oil temperature, °C）+ 6 個電力負載（power load）特徵。`h` 版本每小時取樣一次，`m` 版本每 15 分鐘取樣一次。
+- **exchange**：8 個國家（Australia、UK、Canada、Switzerland、China、Japan、New Zealand、Singapore）1990–2016 年的每日匯率，數值為相對匯率比值，無特定物理單位，每日取樣一次。
+- **weather**：德國 Max Planck Biogeochemistry Institute 氣象站 2020 年資料，包含 21 種氣象指標（氣溫、氣壓、濕度、風速等，各自單位不同），每 10 分鐘取樣一次。
+
+## Long-term forecast v.s. Short-term forecast
+
+TSLib 原生把這兩者當成不同的 task（`--task_name long_term_forecast` / `--task_name short_term_forecast`），背後對應不同的 `Exp_*` 類別與評估邏輯：
+
+| | Long-term forecast | Short-term forecast（TSLib 原生） |
+|---|---|---|
+| 對應 Exp 類別 | `exp_long_term_forecasting.py` | `exp_short_term_forecasting.py` |
+| 典型資料集 | ETT / exchange / weather / electricity / traffic 等 | M4（不同頻率：yearly / quarterly / monthly / weekly / daily / hourly） |
+| 預測長度（`pred_len`） | 固定值，常見 96 / 192 / 336 / 720 | 依 M4 各子集頻率而定，通常較短 |
+| 評估指標 | MSE / MAE | SMAPE / MASE / OWA |
+
+> ⚠️ TSLib 原生的 `short_term_forecast` 是綁定 M4 資料集設計的，跟本實驗用的 ETT-small / exchange / weather 不是同一套邏輯。本實驗的「short-term」組別，實務上是**同一批資料集、用較短的 `pred_len`**（對照較長的 `pred_len` 跑「long-term」），而不是真的切去跑 M4 的 `short_term_forecast` task。long/short `pred_len` 沿用TSLib 原生的設定。
+
+## 執行指令
+
+> ⚠️ TODO：待 `verify_me.py` 與新 experiment class（`utils/DWT.py`、`utils/CNN.py`、`utils/DWT_reconstruct.py`、新增的 `exp/exp_*.py`）完成後補上。
 
 ```bash
-# Run quick tests for all 5 tasks
-export CUDA_VISIBLE_DEVICES=0
-
-# 1. Long-term forecasting
-python -u run.py --task_name long_term_forecast --is_training 1 --root_path ./dataset/ETT-small/ --data_path ETTh1.csv --model_id test_long --model DLinear --data ETTh1 --features M --seq_len 96 --pred_len 96 --enc_in 7 --dec_in 7 --c_out 7 --train_epochs 1 --num_workers 2
-
-# 2. Short-term forecasting (using ETT dataset with shorter prediction length)
-python -u run.py --task_name long_term_forecast --is_training 1 --root_path ./dataset/ETT-small/ --data_path ETTh1.csv --model_id test_short --model TimesNet --data ETTh1 --features M --seq_len 24 --label_len 12 --pred_len 24 --e_layers 2 --d_layers 1 --d_model 16 --d_ff 32 --enc_in 7 --dec_in 7 --c_out 7 --top_k 5 --train_epochs 1 --num_workers 2
-
-# 3. Imputation
-python -u run.py --task_name imputation --is_training 1 --root_path ./dataset/ETT-small/ --data_path ETTh1.csv --model_id test_imp --model TimesNet --data ETTh1 --features M --seq_len 96 --e_layers 2 --d_layers 1 --d_model 16 --d_ff 32 --enc_in 7 --dec_in 7 --c_out 7 --top_k 3 --train_epochs 1 --num_workers 2 --label_len 0 --pred_len 0 --mask_rate 0.125 --learning_rate 0.001
-
-# 4. Anomaly detection
-python -u run.py --task_name anomaly_detection --is_training 1 --root_path ./dataset/PSM --model_id test_ad --model TimesNet --data PSM --features M --seq_len 100 --pred_len 0 --d_model 64 --d_ff 64 --e_layers 2 --enc_in 25 --c_out 25 --anomaly_ratio 1.0 --top_k 3 --train_epochs 1 --batch_size 128 --num_workers 2
-
-# 5. Classification
-python -u run.py --task_name classification --is_training 1 --root_path ./dataset/Heartbeat/ --model_id Heartbeat --model TimesNet --data UEA --e_layers 2 --d_layers 1 --factor 3 --d_model 64 --d_ff 128 --top_k 3 --train_epochs 1 --batch_size 16 --learning_rate 0.001 --num_workers 0
+# TODO: long-term forecast, 3 backbones x 3 preprocess
+# TODO: short-term forecast, 3 backbones x 3 preprocess
 ```
-
-
-### Train and Evaluate
-
-We provide the experiment scripts for all benchmarks under the folder `./scripts/`. You can reproduce the experiment results as the following examples:
-
-> ⚠️ Some scripts have `CUDA_VISIBLE_DEVICES` set by default. Please modify or remove this setting according to your actual GPU configuration, otherwise it may prevent GPU usage.
-
-```bash
-# long-term forecast
-bash ./scripts/long_term_forecast/ETT_script/TimesNet_ETTh1.sh
-# short-term forecast
-bash ./scripts/short_term_forecast/TimesNet_M4.sh
-# imputation
-bash ./scripts/imputation/ETT_script/TimesNet_ETTh1.sh
-# anomaly detection
-bash ./scripts/anomaly_detection/PSM/TimesNet.sh
-# classification
-bash ./scripts/classification/TimesNet.sh
-```
-
-### Develop Your Own Model
-- Add the model file to the folder `./models`. You can follow the `./models/Transformer.py`.
-- Create the corresponding scripts under the folder `./scripts`.
-
-### Note: 
-
-(1) About classification: Since we include all five tasks in a unified code base, the accuracy of each subtask may fluctuate but the average performance can be reproduced (even a bit better). We have provided the reproduced checkpoints [here](https://github.com/thuml/Time-Series-Library/issues/494).
-
-(2) About anomaly detection: Some discussion about the adjustment strategy in anomaly detection can be found [here](https://github.com/thuml/Anomaly-Transformer/issues/14). The key point is that the adjustment strategy corresponds to an event-level metric.
 
 ### Inspect the project structure:
 
@@ -214,7 +198,6 @@ If you find this repo useful, please cite our paper.
 }
 ```
 
-
 ## Acknowledgement
 
 This library is constructed based on the following repos:
@@ -235,7 +218,7 @@ All the experiment datasets are public, and we obtain them from the following li
 
 - Classification: https://www.timeseriesclassification.com/.
 
-## All Thanks To Our Contributors
+## All Thanks To Contributors
 
 <a href="https://github.com/thuml/Time-Series-Library/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=thuml/Time-Series-Library" />
