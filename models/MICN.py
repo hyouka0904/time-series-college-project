@@ -126,6 +126,7 @@ class Model(nn.Module):
                 isometric_kernel.append((configs.seq_len + configs.pred_len + ii - 1) // ii)
 
         self.task_name = configs.task_name
+        self.trend_mode = getattr(configs, 'micn_mode', 'regre')
         self.pred_len = configs.pred_len
         self.seq_len = configs.seq_len
 
@@ -159,7 +160,11 @@ class Model(nn.Module):
     def forecast(self, x_enc, x_mark_enc, x_dec, x_mark_dec):
         # Multi-scale Hybrid Decomposition
         seasonal_init_enc, trend = self.decomp_multi(x_enc)
-        trend = self.regression(trend.permute(0, 2, 1)).permute(0, 2, 1)
+        if self.trend_mode == 'mean':
+            # MICN-mean (paper Eq. 4), written as in the authors' code: the future trend is the input mean
+            trend = torch.mean(x_enc, dim=1, keepdim=True).repeat(1, self.pred_len, 1)
+        else:  # MICN-regre (paper Eq. 3)
+            trend = self.regression(trend.permute(0, 2, 1)).permute(0, 2, 1)
 
         # embedding
         zeros = torch.zeros([x_dec.shape[0], self.pred_len, x_dec.shape[2]], device=x_enc.device)

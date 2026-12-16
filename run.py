@@ -67,6 +67,8 @@ def build_parser():
                         help='whether to use distilling in encoder, using this argument means not using distilling',
                         default=True)
     parser.add_argument('--head_dropout', type=float, default=None, help='PatchTST forecast head dropout')
+    parser.add_argument('--micn_mode', type=str, default='regre', choices=['regre', 'mean'], help='MICN trend-cyclical prediction: linear regression or mean (paper reports both)')
+    parser.add_argument('--cf_seg_len', type=int, default=12, help='Crossformer segment length L_seg (paper grid: 6, 12, 24); routers c come from --factor (paper: 10)')
     parser.add_argument('--fed_version', type=str, default='Fourier', choices=['Fourier', 'Wavelets'], help='FEDformer frequency block: FEDformer-f or FEDformer-w')
     parser.add_argument('--fed_modes', type=int, default=64, help='FEDformer number of selected modes M (paper: 64)')
     parser.add_argument('--fed_mode_select', type=str, default='random', choices=['random', 'low'], help='FEDformer mode selection')

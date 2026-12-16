@@ -75,13 +75,15 @@
 | `models/PatchTST.py` | 第 3.1 節：可學習的加性位置編碼 W_pos；附錄 A.1.4：注意力區塊用 BatchNorm（引 Zerveas et al.） | 固定的 sin/cos 位置編碼；層內用 LayerNorm（只有最後一層後面是 BatchNorm） | 預設照論文；`--patchtst_paper 0` 回到 TSLib 版本 |
 | `models/FEDformer.py` | 第 4 節：modes M = 64；FEB-w/FEA-w 取 L = 3 | modes 寫死 32、L 寫死 1；`version` 只能在 Python 裡傳，**`run.py` 無法啟用 FEDformer-w** | 新增 `--fed_version Fourier/Wavelets`、`--fed_modes`（預設 64）、`--fed_mode_select`、`--fed_L`（預設 3） |
 | `models/WPMixer.py` | 「Instance Normalization」段：分解前、重建後各一次帶仿射參數的 RevIN，**每個小波係數序列也各做一次**；第 238 行：用 SmoothL1Loss 訓練 | 只有外層一次不帶仿射參數的標準化，係數序列沒有 RevIN；重跑用 MSE | 預設照論文與作者程式（`models/wavelet_patch_mixer.py`）；`--wp_revin 0` 回到 TSLib 版本；`--loss SmoothL1` |
+| `models/Crossformer.py` | 式 2：線性投影加可學習位置編碼；附錄 D.1：T 不能被 L_seg 整除時在**前面**重複 x₁，輸出取**前** τ 步；附錄 A.3.1：L_seg 從 {6, 12, 24} 搜尋，router 數 c = 10 | 借用 `PatchEmbedding`，**多加了一個固定的 sin/cos 位置編碼**，投影沒有 bias；在後面補值；輸出取後 pred_len 步；L_seg 寫死 12 | 改用專屬的 DSW 嵌入；填補與截取照 D.1；新增 `--cf_seg_len`。router 數沿用 `--factor`（論文設定要傳 `--factor 10`，上游腳本是 3） |
+| `models/MICN.py` | 表 1 同時報 MICN-regre 與 MICN-mean（式 3、4） | 只有 regre | 新增 `--micn_mode mean`，寫法照作者程式（未來段趨勢為輸入平均） |
 | `models/TiDE.py` | 每個殘差區塊各自有權重 | `[ResBlock(...)] * (n-1)` 讓第 2 層以後共用同一個模組（`e_layers`/`d_layers` ≥ 3 才有影響） | 每層各建一個 |
 
 核對過、沒有發現遺漏：Autoformer（AutoCorrelation 的 top-k 與 roll、my_Layernorm、分解初始化，與作者程式一致）、Transformer、DLinear、iTransformer、TSMixer、SegRNN、Koopa、TiDE 其餘部分。
 
-**影響**：PatchTST、WPMixer、FEDformer、TiDE 在 [reproduction.md](reproduction.md) 的分數是修正前的程式跑的。專題的五個 backbone 不受影響。
+**影響**：PatchTST、WPMixer、FEDformer、TiDE、Crossformer 在 [reproduction.md](reproduction.md) 的分數是修正前的程式跑的。專題的五個 backbone 不受影響。
 
-**未能核對**：Crossformer、MICN 的 PDF 在 OpenReview，自動下載被擋（HTTP 403），需要手動下載。
+Crossformer、MICN 的 PDF 由使用者手動下載（OpenReview 擋自動下載）後核對。MICN 其餘部分（多尺度混合分解、下採樣卷積 stride = kernel = i、等距卷積、轉置卷積、Conv2d 合併、截取）與論文和作者程式一致；Crossformer 的 TSA（含 router）、segment merging、階層式解碼與各層預測相加一致。
 
 ## 任務支援及限制
 

@@ -43,6 +43,18 @@ def cases():
             TRANSFORMER_AVG['ETTm2'], f'--model Transformer --data ETTm2 --data_path ETTm2.csv {ETT} {common} --factor 1')
         out[f'Transformer_Exchange_{h}'] = ('Transformer · Exchange 四個長度平均 (Non-stationary Transformers 表 4)',
             TRANSFORMER_AVG['Exchange'], f'--model Transformer {EXCHANGE} {common} --factor 3')
+    # Crossformer appendix Table 6 (the only settings with T and L_seg stated); A.3.1: c = 10, d_model 256, 4 heads,
+    # 3 encoder layers, batch 32, 20 epochs, patience 3. lr was grid-searched and not reported: authors' default 1e-4.
+    for (t, h, seg), ref in {(288, 48, 6): (.300, .352), (672, 288, 24): (.404, .427)}.items():
+        out[f'Crossformer_ETTm1_{t}_{h}'] = (f'Crossformer · ETTm1 {t}→{h}，L_seg {seg} (Crossformer 附錄表 6)', ref,
+            f'--model Crossformer --data ETTm1 --data_path ETTm1.csv {ETT} --seq_len {t} --label_len 48 --pred_len {h} '
+            f'--cf_seg_len {seg} --factor 10 --d_model 256 --n_heads 4 --e_layers 3 --d_ff 512 --dropout 0.2 '
+            '--batch_size 32 --train_epochs 20 --patience 3 --learning_rate 0.0001')
+    # MICN Table 1 (input 96) with A.2: lr 1e-3, batch 32, patience 3, i in {12, 16} (the default), one MIC layer
+    for mode, ref in (('regre', (.179, .275)), ('mean', (.203, .287))):
+        out[f'MICN-{mode}_ETTm2_96'] = (f'MICN-{mode} · ETTm2 96→96 (MICN 表 1)', ref,
+            f'--model MICN --micn_mode {mode} --data ETTm2 --data_path ETTm2.csv {ETT} --seq_len 96 --label_len 96 '
+            '--pred_len 96 --d_layers 1 --learning_rate 0.001 --batch_size 32 --patience 3')
     out['PatchTST_ETTh1_336_96'] = ('PatchTST/42 · ETTh1 336→96 (PatchTST 表 3)', (.375, .399),
         f'--model PatchTST --data ETTh1 --data_path ETTh1.csv {ETT} --seq_len 336 --pred_len 96 '
         '--e_layers 3 --n_heads 4 --d_model 16 --d_ff 128 --dropout 0.3 --patch_len 16 --train_epochs 100 '

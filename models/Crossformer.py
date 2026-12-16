@@ -3,12 +3,28 @@ import torch.nn as nn
 import torch.nn.functional as F
 from einops import rearrange, repeat
 from layers.Crossformer_EncDec import scale_block, Encoder, Decoder, DecoderLayer
-from layers.Embed import PatchEmbedding
 from layers.SelfAttention_Family import AttentionLayer, FullAttention, TwoStageAttentionLayer
 from models.PatchTST import FlattenHead
 
 
 from math import ceil
+
+
+class DSWEmbedding(nn.Module):
+    """Dimension-Segment-Wise embedding, paper Eq. 1-2 and Appendix D.1: pad by repeating x_1 in front, cut each
+    channel into segments of seg_len and project them linearly. The learnable position embedding is added by Model
+    (no sinusoidal encoding: TSLib's PatchEmbedding added one on top, and padded at the end)."""
+    def __init__(self, seg_len, d_model, pad):
+        super().__init__()
+        self.seg_len, self.pad = seg_len, pad
+        self.linear = nn.Linear(seg_len, d_model)
+
+    def forward(self, x):  # [B, D, T]
+        n_vars = x.shape[1]
+        if self.pad:
+            x = torch.cat([x[:, :, :1].expand(-1, -1, self.pad), x], dim=-1)
+        x = x.unfold(dimension=-1, size=self.seg_len, step=self.seg_len)  # [B, D, seg_num, seg_len]
+        return self.linear(x.reshape(-1, x.shape[2], self.seg_len)), n_vars
 
 
 class Model(nn.Module):
@@ -20,7 +36,7 @@ class Model(nn.Module):
         self.enc_in = configs.enc_in
         self.seq_len = configs.seq_len
         self.pred_len = configs.pred_len
-        self.seg_len = 12
+        self.seg_len = getattr(configs, 'cf_seg_len', 12)  # L_seg, paper grid {6, 12, 24}
         self.win_size = 2
         self.task_name = configs.task_name
 
@@ -32,7 +48,7 @@ class Model(nn.Module):
         self.head_nf = configs.d_model * self.out_seg_num
 
         # Embedding
-        self.enc_value_embedding = PatchEmbedding(configs.d_model, self.seg_len, self.seg_len, self.pad_in_len - configs.seq_len, 0)
+        self.enc_value_embedding = DSWEmbedding(self.seg_len, configs.d_model, self.pad_in_len - configs.seq_len)
         self.enc_pos_embedding = nn.Parameter(
             torch.randn(1, configs.enc_in, self.in_seg_num, configs.d_model))
         self.pre_norm = nn.LayerNorm(configs.d_model)
@@ -132,7 +148,7 @@ class Model(nn.Module):
     def forward(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask=None):
         if self.task_name == 'long_term_forecast' or self.task_name == 'short_term_forecast':
             dec_out = self.forecast(x_enc, x_mark_enc, x_dec, x_mark_dec)
-            return dec_out[:, -self.pred_len:, :]  # [B, L, D]
+            return dec_out[:, :self.pred_len, :]  # [B, L, D]; the decoder pads at the end (paper D.1)
         if self.task_name == 'imputation':
             dec_out = self.imputation(x_enc, x_mark_enc, x_dec, x_mark_dec, mask)
             return dec_out  # [B, L, D]

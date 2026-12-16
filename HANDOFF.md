@@ -26,7 +26,7 @@
 4. `run.py` 的 `--seed` 從來沒生效（永遠用 2021），現在會套用。
 5. CNN 從 db2 初始化但 kernel 不是 4 時，建模型會崩潰；現在 GUI 會先擋下。
 
-模型層（2026-12-16 補充審查，`claude` 分支 9b79b9e；見 `doc/model_audit.md` 第四節）：PatchTST 補上論文的可學習位置編碼與層內 BatchNorm；FEDformer 的 Wavelets 版本原本無法從命令列啟用，modes/L 改為論文的 64/3；WPMixer 補上論文的兩層 RevIN（帶仿射參數）和 SmoothL1；TiDE 的殘差區塊原本共用權重。**這些模型在此之前的分數（含 `doc/reproduction.md` 的 PatchTST、WPMixer、FEDformer）都是舊程式跑的。** 專題的五個 backbone 不受影響。
+模型層（2026-12-16 補充審查，`claude` 分支 9b79b9e；見 `doc/model_audit.md` 第四節）：PatchTST 補上論文的可學習位置編碼與層內 BatchNorm；FEDformer 的 Wavelets 版本原本無法從命令列啟用，modes/L 改為論文的 64/3；WPMixer 補上論文的兩層 RevIN（帶仿射參數）和 SmoothL1；TiDE 的殘差區塊原本共用權重；Crossformer 多了一個不在論文裡的 sin/cos 位置編碼，填補和輸出截取方向和論文相反；MICN 缺 mean 模式。**這些模型在此之前的分數（含 `doc/reproduction.md` 的 PatchTST、WPMixer、FEDformer）都是舊程式跑的。** 專題的五個 backbone 不受影響。
 
 ## 任務清單
 
@@ -64,7 +64,7 @@
 
 | # | 任務 | 做法 | 狀態 |
 |---|---|---|---|
-| D1 | 論文對照 | `doc/model_audit.md` 第三節每個 ⬜ 的模型：讀上游 README 連結的論文（arXiv / OpenReview），和 `models/<名稱>.py` 比對架構、正規化、預設超參數。把 ⬜ 改成 ✅ 或 ❌，附差異說明；確定是 bug 的另外修並寫進第一節。先做專題會用到的五個 backbone（DLinear、TSMixer、Transformer、Autoformer、iTransformer）和 WPMixer | 🔄 codex 完成第三節；Claude 補查出 4 個遺漏並修正（見上），`scripts/paper_checks.py` 的 22 個重跑排在 T3 之後；Crossformer、MICN 的 PDF 無法下載（OpenReview 403），需使用者提供 |
+| D1 | 論文對照 | `doc/model_audit.md` 第三節每個 ⬜ 的模型：讀上游 README 連結的論文（arXiv / OpenReview），和 `models/<名稱>.py` 比對架構、正規化、預設超參數。把 ⬜ 改成 ✅ 或 ❌，附差異說明；確定是 bug 的另外修並寫進第一節。先做專題會用到的五個 backbone（DLinear、TSMixer、Transformer、Autoformer、iTransformer）和 WPMixer | 🔄 codex 完成第三節；Claude 補查出 4 個遺漏並修正（見上），`scripts/paper_checks.py` 的 22 個重跑排在 T3 之後；Crossformer、MICN 由使用者提供 PDF 後核對完成（Crossformer 嵌入/填補/截取修正，MICN 補 mean 模式） |
 | D2 | 報告修正（不用等結果的部分） | 照 `doc/report_review.md` 的 B（方法描述與實際程式不一致）、C（引用）、D（用詞與寫作）改報告草稿。B 的 batch/patience 要先等使用者決定（見「待決事項」） | ✅ 照實際值（batch 32、patience 3）改報告；B、C、D 全部完成，上傳為 Drive 的「專題_修正.docx」（原檔不動）。表 3.2 原檔沒有任何粗體，已刪掉「優於 baseline 者以粗體表示」；在 Word 裡按 F9 更新欄位不會改變編號 |
 | D3 | 報告修正（要等結果的部分） | T5 跑完後照 `doc/report_review.md` 的 A 改結論：小波的貢獻看 `dwt` 對 `norm`；表格報 3 個 seed 的平均±標準差和 Wilcoxon p 值；頻譜統計和 Spearman ρ；成本數據 | ⬜ |
 
@@ -72,7 +72,6 @@
 
 - （已決定，2026-12-16）batch/patience：沿用實際值 32/3，改報告文字。
 - （已決定，2026-12-16）全域暫停：拔掉。
-- Crossformer、MICN 論文 PDF：OpenReview 擋自動下載，要請使用者下載後放到本機，才能逐式核對。
 
 ## 計時結果（T3 填寫）
 
