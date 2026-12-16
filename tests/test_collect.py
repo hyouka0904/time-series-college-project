@@ -19,9 +19,9 @@ def write(text):
 def test_parse_results_and_cost():
     res = write(''.join(f'long_term_forecast_ETTh1_96_96_DLinear_{v}_s{s}{TAIL}  \nmse:{m}, mae:0.4, dtw:Not calculated\n\n'
                         for v, s, m in [('dwt_nonorm', 1, .5), ('cnn_rand', 1, .6), ('plain', 1, .7), ('dwt', 1, .8),
-                                        ('dwt', 1, .9)]))
+                                        ('dwt', 1, .9), ('dwt', '1_cfg-haar-dm256', .3)]))
     df = cr.parse(res)
-    assert set(df.variant) == {'dwt_nonorm', 'cnn_rand', 'plain', 'dwt'}
+    assert set(df.variant) == {'dwt_nonorm', 'cnn_rand', 'plain', 'dwt', 'dwt+haar-dm256'}
     assert df[df.variant == 'dwt'].mse.item() == .9  # a re-run replaces the earlier result
     cost = write(f'long_term_forecast_ETTh1_96_96_DLinear_dwt_s1{TAIL} params:3800 epoch_s:1.250 epochs:7 '
                  f'peak_mem_mb:12.5\n')

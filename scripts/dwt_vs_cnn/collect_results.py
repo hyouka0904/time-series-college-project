@@ -18,12 +18,23 @@ import pandas as pd
 from scipy.stats import spearmanr, wilcoxon
 
 ID_RE = re.compile(r'^long_term_forecast_(?P<dataset>[A-Za-z0-9]+)_(?P<seq_len>\d+)_(?P<pred_len>\d+)_'
-                   r'(?P<backbone>[A-Za-z]+)_(?P<variant>dwt_nonorm|cnn_rand|plain|base|norm|dwt|cnn)_s(?P<seed>\d+)_')
+                   r'(?P<backbone>[A-Za-z]+)_(?P<variant>dwt_nonorm|cnn_rand|plain|base|norm|dwt|cnn)_s(?P<seed>\d+)'
+                   r'(?:_cfg-(?P<tag>[A-Za-z0-9.-]+))?_')
 METRIC_RE = re.compile(r'mse:(?P<mse>[-\d.eE]+), mae:(?P<mae>[-\d.eE]+)')
 COST_RE = re.compile(r'params:(?P<params>\d+) epoch_s:(?P<epoch_s>[\d.]+) epochs:(?P<epochs>\d+) '
                      r'peak_mem_mb:(?P<peak_mem_mb>[\d.]+)')
 
 KEY = ['dataset', 'pred_len', 'backbone', 'variant', 'seed']
+
+
+def ident(m):
+    """Fields of an ID_RE match. Runs with non-default settings (the GUI tags them `_cfg-<tag>`
+    after the seed) are kept apart as variant `<variant>+<tag>`."""
+    d = m.groupdict()
+    tag = d.pop('tag')
+    if tag:
+        d['variant'] = f"{d['variant']}+{tag}"
+    return d
 
 
 def parse_cost(path):
@@ -34,7 +45,7 @@ def parse_cost(path):
         for line in f:
             m, c = ID_RE.match(line.strip()), COST_RE.search(line)
             if m and c:
-                rows.append({**m.groupdict(), **{k: float(v) for k, v in c.groupdict().items()}})
+                rows.append({**ident(m), **{k: float(v) for k, v in c.groupdict().items()}})
     df = pd.DataFrame(rows)
     if df.empty:
         return df
@@ -50,7 +61,7 @@ def parse(path):
             line = line.strip()
             m = ID_RE.match(line)
             if m:
-                current = m.groupdict()
+                current = ident(m)
                 continue
             m = METRIC_RE.search(line)
             if m and current:
