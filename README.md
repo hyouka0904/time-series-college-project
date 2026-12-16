@@ -2,7 +2,7 @@
 
 本實驗目標是把 DWT 接到既有的 time-series forecasting backbone 前，驗證這種方法相較於 CNN 前處理、以及不做前處理（baseline），能否穩定帶來效益。
 
-**實驗矩陣**：backbone（DLinear、Transformer、iTransformer）× preprocess（none、DWT、CNN），資料集涵蓋 ETT-small、exchange、weather，共 3x3 組合，分別跑 long-term 與 short-term 兩種預測長度設定。
+**實驗矩陣**：backbone（DLinear、TSMixer、Transformer、Autoformer、iTransformer）× 前處理（none、norm-only、DWT、CNN），資料集為 ETT-small、exchange、weather、ILI，每組 4 個 `pred_len`、3 個 seed。細節與優先順序見 `HANDOFF.md`。
 
 ## 實驗環境
 
@@ -91,7 +91,18 @@ python -c "import torch; print(torch.__version__); print(torch.cuda.is_available
 
 ### Quick Test
 
-> ⚠️ TODO：待環境與下方「執行指令」驗證完成後，補上 long-term / short-term forecast 的 quick test 指令。
+```bash
+# 1. DWT / CNN 包裝器的單元測試（CPU 即可，約 1 分鐘）
+python tests/test_multires.py
+
+# 2. 單一 run：ETTh1, pred_len 96, DLinear + DWT
+python -u run.py --task_name long_term_forecast --is_training 1 \
+  --root_path ./dataset/ETT-small/ --data_path ETTh1.csv --data ETTh1 --features M \
+  --model_id ETTh1_96_96_DLinear_dwt_s2021 --model DWT --backbone_model DLinear \
+  --seq_len 96 --label_len 48 --pred_len 96 --enc_in 7 --dec_in 7 --c_out 7 --itr 1
+```
+
+沒有 GPU 時加 `--no_use_gpu`。
 
 ## 資料集說明
 
@@ -114,12 +125,29 @@ TSLib 原生把這兩者當成不同的 task（`--task_name long_term_forecast` 
 
 ## 執行指令
 
-> ⚠️ TODO：待 `verify_me.py` 與新 experiment class（`utils/DWT.py`、`utils/CNN.py`、`utils/DWT_reconstruct.py`、新增的 `exp/exp_*.py`）完成後補上。
+前處理不需要新的 experiment class：`models/DWT.py` 與 `models/CNN.py` 都是一般的 TSLib 模型，由 `exp_long_term_forecasting.py` 直接驅動。
+
+| 變體 | 指令參數 | 用途 |
+|---|---|---|
+| `base` | `--model <backbone>` | 原始 backbone |
+| `norm` | `--model DWT --dwt_no_decomp 1 --backbone_model <b>` | 只有 instance norm、不做轉換（分離 norm 與小波的貢獻） |
+| `dwt` | `--model DWT --backbone_model <b>` | db2 單層 DWT + 兩分支 |
+| `dwt_nonorm` | `--model DWT --mr_norm 0 --backbone_model <b>` | DWT 但不做 instance norm |
+| `cnn` | `--model CNN --backbone_model <b>` | 可學習雙分支濾波器（db2 初始化） |
+| `cnn_rand` | `--model CNN --cnn_init random --backbone_model <b>` | 同上，隨機初始化 |
+
+其他參數：`--wavelet`、`--dwt_level`、`--cnn_kernel`、`--cnn_freeze`、`--seed`。
 
 ```bash
-# TODO: long-term forecast, 3 backbones x 3 preprocess
-# TODO: short-term forecast, 3 backbones x 3 preprocess
+# 列出 P0 實驗矩陣（不執行）
+python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --dry_run
+# 執行（已完成的 run 會自動略過，可中斷後續跑）
+python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --keep_going
+# 彙整成表格：results_dwt_vs_cnn/{runs.csv, summary.csv, summary.md}
+python scripts/dwt_vs_cnn/collect_results.py
 ```
+
+要跑的任務清單見 `HANDOFF.md`。
 
 ### Inspect the project structure:
 
