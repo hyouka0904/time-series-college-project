@@ -161,7 +161,7 @@ python gui/server.py --fake      # 不跑訓練，用模擬的 run 試介面
 
 在畫布上拖元件、接線（形狀相同才接得上，接不上會建議插入的形狀工具），按「加入排程」。排程器一次跑一個 run，可以暫停、調整順序、看 loss 曲線與 log；結果比較、小波視覺化、預測檢視讀的是本機的結果檔與資料集。佇列存在 `gui_state/`，重開伺服器會接著排。直接用瀏覽器打開 `gui/static/index.html` 是示範模式（資料是模擬的）。
 
-形狀工具節點、各頻段不同 backbone 目前只能設計，還不能排程。
+跟固定包裝器（base、norm、dwt、dwt_nonorm、cnn、cnn_rand）結構相同的圖照原本的 `--model DWT/CNN` 跑，model_id 也跟 `run_matrix.py` 一樣。其他的圖（各頻段不同 backbone、形狀工具、串接多個 DWT/CNN、backbone 指定輸出長度等）用通用的 `models/Graph.py` 跑：伺服器把圖存成 `gui_state/graphs/<雜湊>.json`，指令是 `--model Graph --graph_spec <檔案>`，model_id 是 `<資料集>_<seq>_<pred>_<backbone 或 Mixed>_graph_s<seed>_cfg-g<雜湊前 8 碼>`。形狀規則在 `layers/graph_spec.py`（網頁裡有同樣的一份），每個預測長度都會檢查。
 
 ### 跑上游的範例腳本
 

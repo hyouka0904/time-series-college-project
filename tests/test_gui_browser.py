@@ -14,7 +14,10 @@ pw = pytest.importorskip('playwright.sync_api')
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'gui'))
+sys.path.insert(0, os.path.join(ROOT, 'tests'))
+import runs  # noqa: E402
 import server  # noqa: E402
+from graphs import bb, line, split  # noqa: E402
 
 PAGE = os.path.join(ROOT, 'gui', 'static', 'index.html')
 
@@ -57,10 +60,39 @@ def test_live_mode_schedules_and_finishes_a_job(browser, backend):
     page.click('.job .jh')
     page.click('tr[data-r="0"]')
     page.wait_for_selector('#lc')
-    # a graph with mixed backbones is refused by the server
+    # a graph with mixed backbones runs as the Graph model
     page.select_option('#preset', 'moe')
     page.click('#t-cmd')
-    page.wait_for_function("document.querySelector('#pvnote')?.textContent.includes('後端拒絕')")
+    page.wait_for_function("document.querySelector('#pvnote')?.textContent.includes('_Mixed_graph_s')")
+    assert '--model Graph --graph_spec' in page.text_content('#cmd')
+    assert errors == []
+
+
+GRAPHS = {
+    'dwt': split(), 'mixed': split(models=('DLinear', 'TSMixer')), 'cnn_mixed': split('cnn', models=('TSMixer', 'DLinear')),
+    'crop': line(('crop', {'n': 48}), 'norm', bb(), 'denorm'),
+    'patch': line('norm', bb(), ('patch', {'len': 16, 'stride': 8}), ('flathead', {'h': 'auto'}), 'denorm'),
+    'tproj': line(('tproj', {'n': 30}), bb('iTransformer')), 'transpose': line('transpose', 'transpose', bb()),
+    'stacked': line(bb(), bb('TSMixer', out=48), ('tproj', {'n': 96})),
+    # wrong ones
+    'fixed_out': line(bb(out=48)), 'patch_open': line(bb(), ('patch', {'len': 16, 'stride': 8})),
+    'flat_on_tc': line(bb(), ('flathead', {'h': 'auto'})), 'crop_long': line(('crop', {'n': 200}), bb()),
+    'idwt_odd': split(op_p={'wavelet': 'haar', 'level': 1}, seq_len=95),
+}
+
+
+def test_page_and_server_agree_on_shapes(browser, backend):
+    # every graph the page accepts must be accepted by the server, and the other way round
+    page, errors = open_page(browser, backend, viewport={'width': 1400, 'height': 900})
+    for name, g in GRAPHS.items():
+        js = page.evaluate('g => { TSGUI.load(g); const A = TSGUI.analyse(); '
+                           'return A.issues.filter(i => i[0] === "e").map(i => i[1]) }', g)
+        try:
+            runs.normalize({'ds': g['nodes'][0]['p'], 'tr': g['nodes'][-1]['p'], 'graph': g})
+            py = []
+        except runs.ConfigError as e:
+            py = [str(e)]
+        assert bool(js) == bool(py), (name, js, py)
     assert errors == []
 
 

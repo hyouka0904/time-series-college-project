@@ -2,13 +2,16 @@
 
 Kept free of torch so the GUI and its tests start without the training stack.
 """
+import json
 import os
 import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'scripts', 'dwt_vs_cnn'))
+sys.path.insert(1, ROOT)
 from run_matrix import BACKBONES, DATASETS, VARIANTS  # noqa: E402
+from layers import graph_spec  # noqa: E402  (pure Python)
 
 RESULT_FILE = 'result_long_term_forecast.txt'
 WAVELETS = ('db2', 'haar', 'db4', 'sym4')
@@ -50,46 +53,33 @@ def normalize(cfg):
     """Validate the config the frontend derives from a graph and return a flat, safe dict.
 
     Only values checked here reach the command line, so nothing the browser sends is passed through raw.
+    With cfg['graph'] (the node graph) the structure comes from the graph itself (layers/graph_spec.py):
+    graphs that match a fixed wrapper run as that wrapper, everything else runs as models/Graph.py.
+    Without it, the older flat fields (variant, models, dwt, cnn, bb) are used.
     """
     if not isinstance(cfg, dict):
         raise ConfigError('缺少設定')
     ds, tr, bb = cfg.get('ds') or {}, cfg.get('tr') or {}, cfg.get('bb') or {}
     if ds.get('data') not in DATASETS:
         raise ConfigError(f'不認得的資料集：{ds.get("data")!r}')
+    if cfg.get('graph') is not None:
+        return _from_graph(cfg, ds, tr)
     variant = cfg.get('variant')
     if variant not in VARIANTS:
         raise ConfigError(f'不認得的變體：{variant!r}')
     models = cfg.get('models') or []
     if len(set(models)) != 1:
-        raise ConfigError('各頻段使用不同 backbone 尚未支援')
+        raise ConfigError('各頻段使用不同 backbone 要連同圖形（graph）一起送')
     if models[0] not in BACKBONES:
         raise ConfigError(f'不支援的 backbone：{models[0]!r}')
     if cfg.get('tools'):
-        raise ConfigError('圖中有形狀工具節點，run.py 還沒有對應參數')
+        raise ConfigError('有形狀工具節點時要連同圖形（graph）一起送')
     if str(bb.get('out', 'auto')).strip() != 'auto':
-        raise ConfigError('backbone 的輸出長度目前只能是 auto')
-    preds = ds.get('pred') or []
-    if not preds:
-        raise ConfigError('至少要勾一個預測長度')
-    seeds = str(tr.get('seeds', '')).split()
-    if not seeds:
-        raise ConfigError('至少要一個 seed')
-    if ds.get('features', 'M') not in ('M', 'MS'):
-        raise ConfigError('features 只能是 M 或 MS')
-    n = dict(
-        ds=ds['data'], features=ds.get('features', 'M'),
-        seq_len=_num(ds.get('seq_len'), 'seq_len', int, 4, 10000),
-        preds=sorted({_num(p, 'pred_len', int, 1, 10000) for p in preds}),
-        variant=variant, backbone=models[0],
-        epochs=_num(tr.get('epochs', 10), 'epochs', int, 1, 1000),
-        batch_size=_num(tr.get('bs', 32), 'batch size', int, 1, 4096),
-        lr=_num(tr.get('lr', 1e-4), 'learning rate', float, 1e-8, 1.0),
-        patience=_num(tr.get('patience', 3), 'patience', int, 1, 1000),
-        seeds=[_num(s, 'seed', int, 0, 2**31 - 1) for s in seeds],
-        d_model=_num(bb.get('d_model', 512), 'd_model', int, 1, 8192),
-        e_layers=_num(bb.get('e_layers', 2), 'e_layers', int, 1, 64),
-        wavelet='db2', cnn_kernel=4, cnn_freeze=False,
-    )
+        raise ConfigError('backbone 輸出長度不是 auto 時要連同圖形（graph）一起送')
+    n = dict(_common(ds, tr), variant=variant, backbone=models[0],
+             d_model=_num(bb.get('d_model', 512), 'd_model', int, 1, 8192),
+             e_layers=_num(bb.get('e_layers', 2), 'e_layers', int, 1, 64),
+             wavelet='db2', cnn_kernel=4, cnn_freeze=False)
     if variant.startswith('dwt'):
         dwt = cfg.get('dwt') or {}
         if dwt.get('wavelet', 'db2') not in WAVELETS:
@@ -103,12 +93,69 @@ def normalize(cfg):
         if n['cnn_kernel'] % 2:
             raise ConfigError('CNN kernel 必須是偶數')
         n['cnn_freeze'] = cnn.get('freeze') in ('是', True, 1, '1')
+        if cnn.get('init', 'db2') == 'db2' and n['cnn_kernel'] != 4:
+            raise ConfigError('從 db2 初始化時 CNN kernel 必須是 4；其他 kernel 請用 random')
     return n
+
+
+def _common(ds, tr):
+    preds = ds.get('pred') or []
+    if not preds:
+        raise ConfigError('至少要勾一個預測長度')
+    seeds = str(tr.get('seeds', '')).split()
+    if not seeds:
+        raise ConfigError('至少要一個 seed')
+    if ds.get('features', 'M') not in ('M', 'MS'):
+        raise ConfigError('features 只能是 M 或 MS')
+    return dict(
+        ds=ds['data'], features=ds.get('features', 'M'),
+        seq_len=_num(ds.get('seq_len'), 'seq_len', int, 4, 10000),
+        preds=sorted({_num(p, 'pred_len', int, 1, 10000) for p in preds}),
+        epochs=_num(tr.get('epochs', 10), 'epochs', int, 1, 1000),
+        batch_size=_num(tr.get('bs', 32), 'batch size', int, 1, 4096),
+        lr=_num(tr.get('lr', 1e-4), 'learning rate', float, 1e-8, 1.0),
+        patience=_num(tr.get('patience', 3), 'patience', int, 1, 1000),
+        seeds=[_num(s, 'seed', int, 0, 2**31 - 1) for s in seeds],
+    )
+
+
+def _from_graph(cfg, ds, tr):
+    n = _common(ds, tr)
+    try:
+        spec = graph_spec.clean(cfg['graph'])
+        graph_spec.check(spec, n['seq_len'], DATASETS[n['ds']][3], n['preds'], n['features'] == 'MS')
+    except graph_spec.SpecError as e:
+        raise ConfigError(str(e))
+    st = graph_spec.standard(spec)
+    if st:
+        n.update(st)
+        return n
+    models = sorted({x['p']['model'] for x in spec['nodes'] if x['type'] == 'backbone'})
+    n.update(variant='graph', backbone=models[0] if len(models) == 1 else 'Mixed', d_model=DEFAULTS['d_model'],
+             e_layers=DEFAULTS['e_layers'], wavelet='db2', cnn_kernel=4, cnn_freeze=False,
+             spec=spec, spec_hash=graph_spec.spec_hash(spec))
+    return n
+
+
+def spec_path(n, graph_dir):
+    return os.path.join(os.path.abspath(graph_dir), n['spec_hash'] + '.json')
+
+
+def write_spec(n, graph_dir):
+    """Store the spec of a graph-model config where run.py will read it; returns the path."""
+    path = spec_path(n, graph_dir)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    if not os.path.exists(path):
+        tmp = path + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(n['spec'], f, ensure_ascii=False, indent=1)
+        os.replace(tmp, path)
+    return path
 
 
 def tag(n):
     """Short label for settings that differ from the experiment matrix defaults; '' when none."""
-    parts = []
+    parts = [f'g{n["spec_hash"][:8]}'] if n['variant'] == 'graph' else []
     if n['wavelet'] != DEFAULTS['wavelet']:
         parts.append(n['wavelet'])
     if n['cnn_kernel'] != DEFAULTS['cnn_kernel']:
@@ -124,8 +171,11 @@ def tag(n):
     return '-'.join(parts)
 
 
-def build_runs(n, no_gpu=False):
-    """One entry per (pred_len, seed): model_id and the run.py arguments (without the interpreter)."""
+def build_runs(n, no_gpu=False, graph_dir=None):
+    """One entry per (pred_len, seed): model_id and the run.py arguments (without the interpreter).
+
+    Graph-model configs point at <graph_dir>/<spec hash>.json; write it with write_spec() before running.
+    """
     root, file, data, ch, _, _, _ = DATASETS[n['ds']]
     t = tag(n)
     out = []
@@ -141,8 +191,11 @@ def build_runs(n, no_gpu=False):
                     '--batch_size', str(n['batch_size']), '--train_epochs', str(n['epochs']),
                     '--patience', str(n['patience']), '--learning_rate', str(n['lr']),
                     '--seed', str(seed), '--des', 'Exp', '--itr', '1']
-            extra = VARIANTS[n['variant']]
-            argv += ['--model', n['backbone']] if extra is None else extra + ['--backbone_model', n['backbone']]
+            if n['variant'] == 'graph':
+                argv += ['--model', 'Graph', '--graph_spec', spec_path(n, graph_dir or os.path.join(ROOT, 'gui_state', 'graphs'))]
+            else:
+                extra = VARIANTS[n['variant']]
+                argv += ['--model', n['backbone']] if extra is None else extra + ['--backbone_model', n['backbone']]
             if n['wavelet'] != 'db2':
                 argv += ['--wavelet', n['wavelet']]
             if n['variant'].startswith('cnn'):

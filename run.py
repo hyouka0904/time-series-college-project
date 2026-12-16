@@ -169,6 +169,8 @@ if __name__ == '__main__':
     parser.add_argument('--cnn_kernel', type=int, default=4, help='CNN: even filter length')
     parser.add_argument('--cnn_init', type=str, default='db2', help="CNN: filter init, a wavelet name or 'random'")
     parser.add_argument('--cnn_freeze', type=int, default=0, help='CNN: 1 = keep the filters fixed')
+    # Graph (node graphs from the GUI, see layers/graph_spec.py)
+    parser.add_argument('--graph_spec', type=str, default=None, help='Graph: JSON spec written by the GUI server')
 
     args = parser.parse_args()
     if args.seed != fix_seed:

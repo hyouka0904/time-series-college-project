@@ -15,6 +15,8 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'gui'))
+sys.path.insert(0, os.path.join(ROOT, 'tests'))
+from graphs import bb, line, split  # noqa: E402
 import runs  # noqa: E402
 import server  # noqa: E402
 from scheduler import Scheduler  # noqa: E402
@@ -60,12 +62,39 @@ class ConfigTest(unittest.TestCase):
         r = runs.build_runs(runs.normalize(cfg(dwt__wavelet='haar', bb__d_model=256)))[0]
         self.assertEqual(r['mid'], 'ETTh1_96_96_DLinear_dwt_s2021_cfg-haar-dm256')
         self.assertIn('haar', r['argv'])
-        r = runs.build_runs(runs.normalize(cfg(variant='cnn', cnn={'kernel': 6, 'init': 'db2', 'freeze': '是'})), no_gpu=True)[0]
+        r = runs.build_runs(runs.normalize(cfg(variant='cnn_rand', cnn={'kernel': 6, 'init': 'random', 'freeze': '是'})), no_gpu=True)[0]
         self.assertTrue(r['mid'].endswith('_cfg-k6-frz'))
         self.assertEqual(r['argv'][-1], '--no_use_gpu')
         self.assertIn('--cnn_freeze', r['argv'])
         r = runs.build_runs(runs.normalize(cfg(ds__features='MS')))[0]
         self.assertEqual(r['argv'][r['argv'].index('--c_out') + 1], '1')
+
+    def test_graph_configs(self):
+        # a graph that matches a fixed wrapper runs as that wrapper, with the same model_id as without the graph
+        legacy = [r['mid'] for r in runs.build_runs(runs.normalize(CFG))]
+        self.assertEqual([r['mid'] for r in runs.build_runs(runs.normalize(cfg(graph=split())))], legacy)
+        r = runs.build_runs(runs.normalize(cfg(graph=split('cnn', op_p={'kernel': 6, 'init': 'random', 'freeze': '是'}))))[0]
+        self.assertTrue(r['mid'].endswith('_cnn_rand_s2021_cfg-k6-frz'))
+        # anything else runs as models/Graph.py
+        n = runs.normalize(cfg(graph=split(models=('DLinear', 'TSMixer'))))
+        self.assertEqual((n['variant'], n['backbone']), ('graph', 'Mixed'))
+        with tempfile.TemporaryDirectory() as d:
+            r = runs.build_runs(n, graph_dir=d)[0]
+            self.assertRegex(r['mid'], r'^ETTh1_96_96_Mixed_graph_s2021_cfg-g[0-9a-f]{8}$')
+            a = r['argv']
+            self.assertEqual(a[a.index('--model') + 1], 'Graph')
+            path = a[a.index('--graph_spec') + 1]
+            self.assertFalse(os.path.exists(path))
+            self.assertEqual(runs.write_spec(n, d), path)
+            with open(path) as f:
+                self.assertEqual(json.load(f), n['spec'])
+        n = runs.normalize(cfg(graph=line(('crop', {'n': 48}), bb('iTransformer')), ds__features='MS'))
+        self.assertRegex(runs.build_runs(n)[0]['mid'], r'_iTransformer_graph_s2021_cfg-g[0-9a-f]{8}-ms$')
+        for g in [line(bb(out=96)), line('norm', bb()), line(bb(), ('patch', {'len': 16, 'stride': 8})), {'nodes': 1}]:
+            with self.assertRaises(runs.ConfigError, msg=str(g)[:60]):
+                runs.normalize(cfg(graph=g))
+        with self.assertRaisesRegex(runs.ConfigError, 'pred_len=192'):
+            runs.normalize(cfg(graph=line(bb(out=96))))
 
     def test_rejects(self):
         bad = [cfg(models=['DLinear', 'TSMixer']), cfg(tools=2), cfg(variant='nope'), cfg(ds__data='../etc'),
@@ -217,6 +246,15 @@ class HttpTest(unittest.TestCase):
         code, err = self.call('/api/preview', {'cfg': cfg(tools=1)})
         self.assertEqual(code, 400)
         self.assertIn('形狀工具', err['error'])
+        code, err = self.call('/api/preview', {'cfg': cfg(graph=line(bb(), 'denorm'))})
+        self.assertEqual(code, 400)
+        self.assertIn('反正規化', err['error'])
+        code, pv = self.call('/api/preview', {'cfg': cfg(graph=split(models=('DLinear', 'TSMixer')))})
+        self.assertIn('--model Graph --graph_spec', pv['runs'][0]['cmd'])
+        code, gj = self.call('/api/jobs', {'name': 'g', 'graph': '{}', 'cfg': cfg(graph=split(models=('DLinear', 'TSMixer')))})
+        self.assertEqual(code, 201)
+        self.assertEqual(len(os.listdir(os.path.join(self.tmp.name, 'graphs'))), 1)
+        self.call(f'/api/jobs/{gj["id"]}/delete', {})
         code, job = self.call('/api/jobs', {'name': 'x', 'graph': '{}', 'cfg': CFG})
         self.assertEqual(code, 201)
         code, st = self.call('/api/state')

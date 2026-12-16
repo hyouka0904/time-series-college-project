@@ -113,7 +113,7 @@ def make_handler(sched, info):
             try:
                 body = self._body()
                 if path == '/api/preview':
-                    rs = runs.build_runs(runs.normalize(body.get('cfg')), info['no_gpu'])
+                    rs = runs.build_runs(runs.normalize(body.get('cfg')), info['no_gpu'], sched.graph_dir)
                     return self._send(200, {'runs': [{'mid': r['mid'], 'cmd': 'python ' + shlex.join(r['argv'])} for r in rs]})
                 if path == '/api/jobs':
                     job = sched.add_job(body.get('name'), body.get('graph'), body.get('cfg'))

@@ -210,13 +210,13 @@ const T={
    io:n=>({o:{x:btc(+n.p.seq_len,DS[n.p.data])},e:{}})},
  norm:{cat:'前處理',c:'--c-pre',name:'Instance Norm',ins:[['x','輸入']],outs:[['x','正規化']],p:{},sum:()=>'每樣本每通道 mean/std',io:pass},
  dwt:{cat:'前處理',c:'--c-pre',name:'DWT 分解',ins:[['x','輸入']],outs:[['a','近似 cA'],['d','細節 cD']],
-   p:{wavelet:{t:'sel',o:Object.keys(WK),v:'db2',l:'wavelet'},level:{t:'sel',o:[1],v:1,l:'level（多層分解尚未支援）'}},sum:p=>`${p.wavelet} · level ${p.level}`,
+   p:{wavelet:{t:'sel',o:Object.keys(WK),v:'db2',l:'wavelet'},level:{t:'sel',o:[1],v:1,l:'level（多層請串接多個 DWT 節點）'}},sum:p=>`${p.wavelet} · level ${p.level}`,
    doc:'子頻段長度 ⌊(T+k−1)/2⌋，k 是濾波器長度（db2 = 4），所以 96 會變 49 而不是 48。',
-   io(n,I){const e={},s=tc(I,'x',e),k=WK[n.p.wavelet],o={};if(s){const b=btc(dwtLen(get(s,'T'),k),get(s,'C'),[...s.ch,{op:'dwt',k}]);o.a=b;o.d=b}return{o,e,need:{x:NEED_TC}}}},
+   io(n,I){const e={},s=tc(I,'x',e),k=WK[n.p.wavelet],o={};if(s){const b=btc(dwtLen(get(s,'T'),k),get(s,'C'),[...s.ch,{op:'dwt',k,id:n.id}]);o.a=b;o.d=b}return{o,e,need:{x:NEED_TC}}}},
  cnn:{cat:'前處理',c:'--c-pre',name:'CNN 濾波器組',ins:[['x','輸入']],outs:[['a','低頻 lo'],['d','高頻 hi']],
    p:{kernel:{t:'num',v:4,l:'kernel（偶數）'},init:{t:'sel',o:['db2','random'],v:'db2',l:'初始化'},freeze:{t:'sel',o:['否','是'],v:'否',l:'凍結濾波器'}},sum:p=>`k=${p.kernel} · init ${p.init}`,
    doc:'stride 2 的 Conv1d，子頻段長度 ⌈T/2⌉。',
-   io(n,I){const e={},s=tc(I,'x',e),o={};if(+n.p.kernel%2)e._='kernel 必須是偶數';if(s){const b=btc(cnnLen(get(s,'T')),get(s,'C'),[...s.ch,{op:'cnn'}]);o.a=b;o.d=b}return{o,e,need:{x:NEED_TC}}}},
+   io(n,I){const e={},s=tc(I,'x',e),o={};if(+n.p.kernel%2)e._='kernel 必須是偶數';if(s){const b=btc(cnnLen(get(s,'T')),get(s,'C'),[...s.ch,{op:'cnn',id:n.id}]);o.a=b;o.d=b}return{o,e,need:{x:NEED_TC}}}},
  backbone:{cat:'Backbone',c:'--c-bb',name:'Backbone',ins:[['x','輸入']],outs:[['x','預測']],
    p:{model:{t:'sel',o:BB,v:'DLinear',l:'模型'},d_model:{t:'num',v:512,l:'d_model'},e_layers:{t:'num',v:2,l:'e_layers'},
       out:{t:'txt',v:'auto',l:'輸出長度（auto = 依輸入尺度對應 pred_len）'}},sum:p=>`${p.model} · d=${p.d_model}`,
@@ -260,7 +260,8 @@ const T={
 function resIn(I){const e={};if(I.r&&I.r.k!=='r')e.r=`需要訓練結果，收到張量 ${fmt(I.r)}`;return{o:{},e,need:{r:'結果'}}}
 function recon(I,op){const e={},a=tc(I,'a',e),d=tc(I,'d',e),o={},top=a?.ch.at(-1),nm=op==='dwt'?'DWT 分解':'CNN 濾波器組';
   if(a&&top?.op!==op)e.a=`這條訊號不是來自${nm}，沒辦法重建`;
-  if(a&&d&&!e.a){if(get(a,'T')!==get(d,'T'))e.d=`兩個輸入長度要相同：上 T=${get(a,'T')}，下 T=${get(d,'T')}`;else if(get(a,'C')!==get(d,'C'))e.d=`兩個輸入通道數不同（${get(a,'C')} vs ${get(d,'C')}）`}
+  if(a&&d&&!e.a&&d.ch.at(-1)?.id!==top.id)e.d=`兩個輸入要來自同一個${nm}節點`;
+  if(a&&d&&!e.a&&!e.d){if(get(a,'T')!==get(d,'T'))e.d=`兩個輸入長度要相同：上 T=${get(a,'T')}，下 T=${get(d,'T')}`;else if(get(a,'C')!==get(d,'C'))e.d=`兩個輸入通道數不同（${get(a,'C')} vs ${get(d,'C')}）`}
   if(a&&!e.a&&!e.d){const m=get(a,'T');o.x=btc(op==='dwt'?idwtLen(m,top.k):2*m,get(a,'C'),a.ch.slice(0,-1))}
   return{o,e,need:{a:NEED_TC,d:'與上一個輸入同形狀'}}}
 const TOOLS=Object.keys(T).filter(k=>T[k].cat==='形狀工具');
@@ -355,11 +356,15 @@ function analyse(){
     if(has('norm')!==has('denorm')){issues.push(['e','Instance Norm 與反正規化要成對']);up.filter(n=>n.type==='norm'||n.type==='denorm').forEach(n=>badN.add(n.id))}
     const models=[...new Set(bbs.map(b=>b.p.model))];
     const variant=has('dwt')?(has('norm')?'dwt':'dwt_nonorm'):has('cnn')?(up.find(n=>n.type==='cnn').p.init==='random'?'cnn_rand':'cnn'):has('norm')?'norm':'base';
-    if(models.length>1)issues.push(['w',`各頻段使用不同 backbone（${models.join(' / ')}）：目前程式碼尚未支援，需要新功能`]);
-    if(variant==='base'&&bbs.length>1)issues.push(['e','Baseline 只能有一個 backbone']);
     const tools=up.filter(n=>TOOLS.includes(n.type));
-    if(tools.length)issues.push(['w',`圖中有形狀工具（${[...new Set(tools.map(n=>T[n.type].name))].join('、')}）：run.py 還沒有對應參數，產生的指令會忽略它們，需要新功能`]);
-    if(ds)cfg={ds:ds.p,tr:tr.p,variant,models,dwt:up.find(n=>n.type==='dwt')?.p,cnn:up.find(n=>n.type==='cnn')?.p,bb:bbs[0]?.p,tools:tools.length};
+    // graphs the fixed wrappers cannot express run as models/Graph.py (the server makes the final call)
+    const std={base:'dataset,backbone',norm:'dataset,norm,backbone,denorm',dwt:'dataset,norm,dwt,backbone,backbone,idwt,denorm',
+      dwt_nonorm:'dataset,dwt,backbone,backbone,idwt',cnn:'dataset,norm,cnn,backbone,backbone,icnn,denorm',cnn_rand:'dataset,norm,cnn,backbone,backbone,icnn,denorm'};
+    const kinds=up.filter(n=>n.type!=='trainer').map(n=>n.type).sort().join(),same=new Set(bbs.map(b=>[b.p.model,b.p.d_model,b.p.e_layers].join())).size===1;
+    const graph=tools.length>0||!same||bbs.some(b=>String(b.p.out).trim()!=='auto')||kinds!==std[variant].split(',').sort().join();
+    if(graph&&ds)issues.push(['i',`這張圖會用通用的 Graph 模型執行（${tools.length?'有形狀工具':!same?'各 backbone 設定不同':'結構不是固定的包裝器'}）`]);
+    if(ds)cfg={ds:ds.p,tr:tr.p,variant:graph?'graph':variant,models,dwt:up.find(n=>n.type==='dwt')?.p,cnn:up.find(n=>n.type==='cnn')?.p,bb:bbs[0]?.p,tools:tools.length,
+      graph:{nodes:S.nodes.map(({id,type,p})=>({id,type,p})),edges:S.edges.map(({a,ap,b,bp})=>({a,ap,b,bp}))}};
   }
   return {issues,bad,badN,cfg,sh};
 }
@@ -405,7 +410,7 @@ function inspector(A){
       +t.outs.map(([p,l])=>`<div>出 ${l}<code>${esc(fmt(O[p]))}</code></div>`).join('')+`<p class="note">B 是 batch。P = 第一個勾選的 pred_len（${sh.X.P}）；其他預測長度在排程時各自檢查。</p></div>`;
     if(t.doc)h+=`<p class="note">${esc(t.doc)}</p>`;
     if(t.tab)h+=`<p><button data-open="${t.tab}">打開「${t.name}」面板</button></p>`}
-  h+=`<div class="issues"><strong>檢查</strong><ul>${A.issues.length?A.issues.map(([k,m,fx])=>`<li class="${k}">${k==='e'?'錯誤：':'注意：'}${esc(m)}${fx&&S.edges.some(e=>e.b+'|'+e.bp===fx)?` <button class="fixb" data-fix="${fx}">建議轉換</button>`:''}</li>`).join(''):'<li>圖形完整，形狀都對得上</li>'}</ul></div>`;
+  h+=`<div class="issues"><strong>檢查</strong><ul>${A.issues.length?A.issues.map(([k,m,fx])=>`<li class="${k}">${k==='e'?'錯誤：':k==='w'?'注意：':'說明：'}${esc(m)}${fx&&S.edges.some(e=>e.b+'|'+e.bp===fx)?` <button class="fixb" data-fix="${fx}">建議轉換</button>`:''}</li>`).join(''):'<li>圖形完整，形狀都對得上</li>'}</ul></div>`;
   box.innerHTML='<button class="close mob" data-close>關閉</button>'+h;
 }
 $('#insp').addEventListener('change',e=>{const k=e.target.dataset.k,n=byId(S.sel);if(!k||!n)return;snap();const d=T[n.type].p[k];
@@ -440,22 +445,23 @@ function cmdPane(A){
   const p=$('#p-cmd');const c=A.cfg;
   if(!c||A.issues.some(i=>i[0]==='e')){p.innerHTML=`<p>圖形還有錯誤，修好後這裡會出現 run.py 指令。</p><ul>${A.issues.filter(i=>i[0]==='e').map(i=>`<li>${esc(i[1])}</li>`).join('')}</ul>`;return}
   const seeds=String(c.tr.seeds).trim().split(/\s+/),ch=DS[c.ds.data],ll=Math.floor(c.ds.seq_len/2);
-  const model=c.variant==='base'?`--model ${c.models[0]}`:c.variant.startsWith('cnn')?`--model CNN --backbone_model ${c.models[0]}`:`--model DWT --backbone_model ${c.models[0]}`;
+  const bbName=c.models.length>1?'Mixed':c.models[0];
+  const model=c.variant==='graph'?'--model Graph --graph_spec gui_state/graphs/<圖的雜湊>.json':c.variant==='base'?`--model ${c.models[0]}`:c.variant.startsWith('cnn')?`--model CNN --backbone_model ${c.models[0]}`:`--model DWT --backbone_model ${c.models[0]}`;
   let extra='';
-  if(c.dwt&&(c.dwt.wavelet!=='db2'||c.dwt.level!=1))extra+=` --wavelet ${c.dwt.wavelet} --dwt_level ${c.dwt.level}`;
+  if(c.variant!=='graph'&&c.dwt&&(c.dwt.wavelet!=='db2'||c.dwt.level!=1))extra+=` --wavelet ${c.dwt.wavelet} --dwt_level ${c.dwt.level}`;
   if(c.variant==='norm')extra+=' --dwt_no_decomp 1';if(c.variant==='dwt_nonorm')extra+=' --mr_norm 0';
-  if(c.cnn)extra+=` --cnn_kernel ${c.cnn.kernel} --cnn_init ${c.cnn.init}${c.cnn.freeze==='是'?' --cnn_freeze 1':''}`;
+  if(c.variant!=='graph'&&c.cnn)extra+=` --cnn_kernel ${c.cnn.kernel} --cnn_init ${c.cnn.init}${c.cnn.freeze==='是'?' --cnn_freeze 1':''}`;
   const pl=c.ds.pred[0]??96,s=seeds[0];
   const one=`python -u run.py --task_name long_term_forecast --is_training 1 \\
   --data ${c.ds.data} --features ${c.ds.features} --seq_len ${c.ds.seq_len} --label_len ${ll} --pred_len ${pl} \\
   --enc_in ${ch} --dec_in ${ch} --c_out ${c.ds.features==='MS'?1:ch} --d_model ${c.bb.d_model} --e_layers ${c.bb.e_layers} \\
   ${model}${extra} \\
   --train_epochs ${c.tr.epochs} --batch_size ${c.tr.bs} --learning_rate ${c.tr.lr} --patience ${c.tr.patience} --seed ${s} \\
-  --model_id ${c.ds.data}_${c.ds.seq_len}_${pl}_${c.models[0]}_${c.variant}_s${s} --itr 1`;
+  --model_id ${c.ds.data}_${c.ds.seq_len}_${pl}_${bbName}_${c.variant}_s${s}${c.variant==='graph'?'_cfg-g<雜湊>':''} --itr 1`;
   const n=c.ds.pred.length*seeds.length;
-  const warn=[c.models.length>1?'各頻段不同 backbone 尚未實作：以下指令只用第一個 backbone。':'',c.tools?'形狀工具節點還沒有 run.py 參數：以下指令沒有包含它們。':''].filter(Boolean).map(w=>`<p class="note" style="color:var(--acc)">${w}</p>`).join('');
+  const warn=c.variant==='graph'?'<p class="note">Graph 模型：圖存成 JSON 規格（gui_state/graphs/），run.py 依規格逐節點建模，所以各頻段可以用不同 backbone，也能用形狀工具。每個 backbone 用自己節點上的 d_model、e_layers。</p>':'';
   p.innerHTML=`<div class="cmdhead"><span class="big">${n}</span><span>個 run（${c.ds.pred.length} 個預測長度 × ${seeds.length} 個 seed）· 變體 <strong>${c.variant}</strong></span><span class="sp" style="flex:1"></span><button id="copy">複製指令</button></div>${warn}
-  ${LIVE?'<p class="note" id="pvnote">向後端確認指令中…</p>':''}<pre id="cmd">${esc(one)}</pre><p class="note">等價的批次指令（只在 d_model、e_layers、wavelet 等都是預設值時等價）：</p><pre>${esc(`python scripts/dwt_vs_cnn/run_matrix.py --datasets ${c.ds.data} --backbones ${c.models[0]} --variants ${c.variant} --pred_lens ${c.ds.pred.join(' ')} --seeds ${seeds.join(' ')}`)}</pre>`;
+  ${LIVE?'<p class="note" id="pvnote">向後端確認指令中…</p>':''}<pre id="cmd">${esc(one)}</pre>${c.variant==='graph'?'':`<p class="note">等價的批次指令（只在 d_model、e_layers、wavelet 等都是預設值時等價）：</p><pre>${esc(`python scripts/dwt_vs_cnn/run_matrix.py --datasets ${c.ds.data} --backbones ${c.models[0]} --variants ${c.variant} --pred_lens ${c.ds.pred.join(' ')} --seeds ${seeds.join(' ')}`)}</pre>`}`;
   $('#copy').onclick=()=>navigator.clipboard?.writeText($('#cmd').textContent).then(()=>toast('已複製'),()=>toast('瀏覽器不允許複製'));
   if(LIVE)preview(c);
 }
@@ -622,7 +628,7 @@ $('#p-sched').addEventListener('drop',e=>{const c=e.target.closest('.job');if(!S
   SCH.drag=null;if(to<0||c.dataset.j===j.id)return sched();jobAct('move',j,from,to)});
 $('#p-sched').addEventListener('dragend',()=>{SCH.drag=null;sched()});
 $('#run').onclick=async()=>{const A=analyse();if(A.issues.some(i=>i[0]==='e')){toast('圖形還有錯誤，不能加入排程');tab('cmd');return}
-  const c=A.cfg,name=`${c.ds.data} · ${c.models[0]} · ${c.variant}`,g=JSON.stringify({nodes:S.nodes,edges:S.edges});
+  const c=A.cfg,name=`${c.ds.data} · ${c.models.join('+')} · ${c.variant}`,g=JSON.stringify({nodes:S.nodes,edges:S.edges});
   if(LIVE){try{const r=await api('/api/jobs',{name,graph:g,cfg:c});SCH.sel=r.id;SCH.run=null;await poll();tab('sched');toast(`已加入排程：${r.runs} 個 run`)}catch(e){toast('無法加入：'+e.message)}return}
   const j=mkJob(name,g,{ds:c.ds.data,seq:+c.ds.seq_len,bb:c.models[0],variant:c.variant,preds:[...c.ds.pred],seeds:String(c.tr.seeds).trim().split(/\s+/),epochs:+c.tr.epochs});
   SCH.sel=j.id;SCH.run=null;tab('sched');schedUpd();toast(`已加入排程：${j.runs.length} 個 run（模擬）`)};
@@ -730,6 +736,8 @@ async function preview(c){const tok=++pvTok;try{const d=await api('/api/preview'
     await poll();setInterval(poll,1000)}
   else{$('#mode').textContent='示範模式：沒有連到後端';seedJobs()}
   preset('dwt');res();tab('cmd');schedUpd()})();
+// hooks for tests (tests/test_gui_browser.py)
+window.TSGUI={build,analyse,load:g=>{loadGraph(typeof g==='string'?g:JSON.stringify(g));render()}};
 }
 </script>
 </body>

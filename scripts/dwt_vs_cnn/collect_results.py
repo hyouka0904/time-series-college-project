@@ -18,7 +18,7 @@ import pandas as pd
 from scipy.stats import spearmanr, wilcoxon
 
 ID_RE = re.compile(r'^long_term_forecast_(?P<dataset>[A-Za-z0-9]+)_(?P<seq_len>\d+)_(?P<pred_len>\d+)_'
-                   r'(?P<backbone>[A-Za-z]+)_(?P<variant>dwt_nonorm|cnn_rand|plain|base|norm|dwt|cnn)_s(?P<seed>\d+)'
+                   r'(?P<backbone>[A-Za-z]+)_(?P<variant>dwt_nonorm|cnn_rand|plain|base|norm|graph|dwt|cnn)_s(?P<seed>\d+)'
                    r'(?:_cfg-(?P<tag>[A-Za-z0-9.-]+))?_')
 METRIC_RE = re.compile(r'mse:(?P<mse>[-\d.eE]+), mae:(?P<mae>[-\d.eE]+)')
 COST_RE = re.compile(r'params:(?P<params>\d+) epoch_s:(?P<epoch_s>[\d.]+) epochs:(?P<epochs>\d+) '

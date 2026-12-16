@@ -12,7 +12,7 @@ import threading
 import time
 import uuid
 
-from runs import EPOCH_RE, ITER_RE, METRIC_RE, ROOT, SETTING_RE, build_runs, finished, lookup, normalize
+from runs import EPOCH_RE, ITER_RE, METRIC_RE, ROOT, SETTING_RE, build_runs, finished, lookup, normalize, write_spec
 
 POSIX = os.name == 'posix'
 FAKE_RUN = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fake_run.py')
@@ -23,6 +23,7 @@ class Scheduler:
         self.root, self.no_gpu, self.fake, self.fake_delay = root, no_gpu, fake, fake_delay
         self.state_dir = state_dir
         self.log_dir = os.path.join(state_dir, 'logs')
+        self.graph_dir = os.path.join(state_dir, 'graphs')  # specs for models/Graph.py
         os.makedirs(self.log_dir, exist_ok=True)
         self.lock = threading.RLock()
         self.jobs, self.paused = [], False
@@ -78,7 +79,9 @@ class Scheduler:
     # ---------- commands ----------
     def add_job(self, name, graph, cfg):
         n = normalize(cfg)
-        runs = build_runs(n, self.no_gpu)
+        if n['variant'] == 'graph':
+            write_spec(n, self.graph_dir)
+        runs = build_runs(n, self.no_gpu, self.graph_dir)
         done = finished(self.root)
         for r in runs:
             r.update(st='wait', ep=0, it=0, tl=[], vl=[], mse=None, mae=None, setting=None, err='')

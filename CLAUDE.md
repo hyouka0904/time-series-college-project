@@ -20,6 +20,7 @@ pip install -r requirements-tsfm.txt       # only for upstream zero-shot TSFMs (
 python tests/test_multires.py              # DWT/CNN wrapper tests, CPU, ~1 min
 python tests/test_run_script.py            # script launcher parsing
 python -m pytest tests/test_gui.py tests/test_gui_browser.py   # GUI backend + browser (needs playwright)
+python -m pytest tests/test_graph_spec.py tests/test_graph.py   # graph specs (no torch) / Graph model
 python -m pytest tests/test_multires.py -k cnn   # one test / a subset
 
 python gui/server.py --open                # GUI at http://127.0.0.1:8765 (--fake: simulated runs)
@@ -39,7 +40,7 @@ python scripts/run_script.py scripts/long_term_forecast/ETT_script --list
 python scripts/run_script.py scripts/long_term_forecast/ETT_script/DLinear_ETTh1.sh --pred_len 96 --set train_epochs=1 --dry_run
 ```
 
-CI: `.github/workflows/gui.yml` runs the GUI tests only (no linter, no model tests in CI). Datasets go in `./dataset/` (not in git; download links in README).
+CI: `.github/workflows/gui.yml` runs the GUI and graph-spec tests only (no linter, no model tests in CI). Datasets go in `./dataset/` (not in git; download links in README).
 
 ## Architecture
 
@@ -58,7 +59,9 @@ Flow: `run.py` parses every argument (one flat argparse namespace shared by all 
 ### GUI (`gui/`)
 
 - `gui/static/index.html` is one self-contained page (node editor, shape checks, scheduler, results/wavelet/forecast tabs). Opened as a file or without the backend it runs in demo mode with simulated data; served by `gui/server.py` it uses the API.
-- Shape inference, shape tools and graph checks live only in the page. The page sends a derived `cfg` to the server; `gui/runs.py:normalize` validates every field and `build_runs` builds the run.py arguments (same naming as `run_matrix.py`; non-default settings add `_cfg-<tag>` after the seed, which `collect_results.py` reports as variant `<variant>+<tag>`). Never pass browser strings to the command line unchecked.
+- The page sends `cfg` with the whole graph. `gui/runs.py:normalize` validates every field; the structure comes from `layers/graph_spec.py` (pure Python: `clean` → spec of the nodes feeding the trainer, `check` shape inference for every pred_len, `standard` matches the fixed wrappers). Matching graphs run as `--model DWT/CNN/<backbone>` with `run_matrix.py` naming; others run as `--model Graph --graph_spec gui_state/graphs/<sha1>.json` (variant `graph`, tag `g<hash8>`). Non-default settings add `_cfg-<tag>` after the seed, which `collect_results.py` reports as variant `<variant>+<tag>`. Never pass browser strings to the command line unchecked.
+- Shape rules exist twice: `layers/graph_spec.py` and the `T` catalogue in the page. Change both; `tests/test_gui_browser.py::test_page_and_server_agree_on_shapes` compares them.
+- `models/Graph.py` builds one module per spec node (backbones through `ResolutionBranch` with their own channel count, d_model, e_layers; idwt/icnn reuse their partner's wavelet / filter bank; denorm uses the nearest open norm and the channels a chsel kept) and does a dummy forward at init. `tests/test_graph.py` checks it reproduces `models/DWT.py` exactly on the standard graph.
 - `gui/scheduler.py` runs one process at a time, parses TSLib's stdout for progress, keeps state in `gui_state/jobs.json` and logs in `gui_state/logs/`. Global pause is SIGSTOP/SIGCONT on POSIX. `gui/fake_run.py` stands in for run.py in `--fake` mode and in tests.
 - The server binds 127.0.0.1, checks the Host header and only accepts JSON POSTs; keep it that way (it starts processes).
 
