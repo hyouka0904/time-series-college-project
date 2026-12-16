@@ -19,6 +19,11 @@ class Model(nn.Module):
         super(Model, self).__init__()
         self.task_name = configs.task_name
         self.pred_len = configs.pred_len
+        if self.pred_len > configs.seq_len:
+            raise ValueError(
+                f"MambaSimple requires pred_len <= seq_len, got {self.pred_len} > {configs.seq_len}. "
+                "Increase --seq_len to at least --pred_len."
+            )
 
         self.d_inner = configs.d_model * configs.expand
         self.dt_rank = math.ceil(configs.d_model / 16)

@@ -12,7 +12,9 @@ def FFT_for_Period(x, k=2):
     # [B, T, C]
     xf = torch.fft.rfft(x, dim=1)
     frequency_list = abs(xf).mean(0).mean(-1)
-    frequency_list[0] = 0
+    if not 1 <= k < frequency_list.numel():
+        raise ValueError('top_k must be between 1 and half the sequence length')
+    frequency_list[0] = -torch.inf  # exclude DC even for a flat signal
     _, top_list = torch.topk(frequency_list, k)
     top_list = top_list.detach().cpu().numpy()
     period = x.shape[1] // top_list
@@ -103,8 +105,9 @@ class Model(nn.Module):
         self.predict_linear = nn.Linear(
             self.seq_len, self.pred_len + self.seq_len)
         self.projection = nn.Linear(configs.d_model, configs.c_out, bias=True)
-        self.seq2pred = Predict(configs.individual, configs.c_out,
-                                configs.seq_len, configs.pred_len, configs.dropout)
+        if self.task_name in ("long_term_forecast", "short_term_forecast"):
+            self.seq2pred = Predict(configs.individual, configs.c_out,
+                                    configs.seq_len, configs.pred_len, configs.dropout)
 
         if self.task_name == 'imputation' or self.task_name == 'anomaly_detection':
             self.projection = nn.Linear(configs.d_model, configs.c_out, bias=True)

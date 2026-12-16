@@ -25,6 +25,8 @@ class Model(nn.Module):
             self.pred_len = configs.pred_len
 
         self.seg_len = configs.seg_len
+        if self.seg_len <= 0 or self.seq_len % self.seg_len or self.pred_len % self.seg_len:
+            raise ValueError("SegRNN requires a positive --seg_len dividing both input and output lengths")
         self.seg_num_x = self.seq_len // self.seg_len
         self.seg_num_y = self.pred_len // self.seg_len
 

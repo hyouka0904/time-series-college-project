@@ -6,19 +6,35 @@ import torch.nn.functional as F
 
 from einops import rearrange, repeat
 
-from mamba_ssm.ops.selective_scan_interface import selective_scan_fn
+try:
+    from mamba_ssm.ops.selective_scan_interface import selective_scan_fn
+except ImportError:
+    selective_scan_fn = None
+
 try:
     from causal_conv1d import causal_conv1d_fn, causal_conv1d_update
 except ImportError:
     causal_conv1d_fn, causal_conv1d_update = None, None
 
-### DELETED: selective_state_update is not used in this experiment since it does not support the use of timevariant dt, B, C flags.
-# from mamba_ssm.ops.selective_scan_interface import mamba_inner_fn
-# try:
-#     from mamba_ssm.ops.triton.selective_state_update import selective_state_update
-# except ImportError:
-#     selective_state_update = None
 
+def scan_torch(x, dt, A, B, C, D, z, delta_bias, delta_softplus, return_last_state):
+    """Differentiable Mamba recurrence for real static or input-dependent B and C."""
+    dt = dt.float() + delta_bias[None, :, None]
+    if delta_softplus:
+        dt = F.softplus(dt)
+    state = A.new_zeros(x.size(0), *A.shape)
+    outputs = []
+    for t in range(x.size(-1)):
+        step = dt[:, :, t, None]
+        b = B if B.ndim == 2 else B[:, None, :, t]
+        c = C if C.ndim == 2 else C[:, None, :, t]
+        state = torch.exp(step * A) * state + step * b * x[:, :, t, None]
+        outputs.append((state * c).sum(-1))
+    out = torch.stack(outputs, dim=-1)
+    if D is not None:
+        out = out + D[:, None] * x
+    out = (out * F.silu(z)).to(x.dtype)
+    return (out, state) if return_last_state else out
 
 
 class Mamba_TimeVariant(nn.Module):
@@ -211,7 +227,7 @@ class Mamba_TimeVariant(nn.Module):
                 conv_state.copy_(F.pad(x, (self.d_conv - x.shape[-1], 0)))  # Update state (B D W)
         
         ### MODIFIED: use causal_conv if available
-        if (causal_conv1d_fn is None) or (self.d_conv not in [2, 3, 4]):
+        if not x.is_cuda or (causal_conv1d_fn is None) or (self.d_conv not in [2, 3, 4]):
             x = self.act(self.conv1d(x)[..., :seqlen])
         else:
             assert self.activation in ["silu", "swish"]
@@ -250,7 +266,8 @@ class Mamba_TimeVariant(nn.Module):
 
 
         assert self.activation in ["silu", "swish"]
-        y = selective_scan_fn(
+        scan = selective_scan_fn if x.is_cuda and selective_scan_fn is not None else scan_torch
+        y = scan(
             x,
             dt,
             A,
@@ -279,7 +296,7 @@ class Mamba_TimeVariant(nn.Module):
         # Conv step
         if self.d_conv == 0:
             x = self.act(x).to(dtype=dtype)
-        elif (causal_conv1d_update is None) or (self.d_conv not in [2, 3, 4]):
+        elif not x.is_cuda or (causal_conv1d_update is None) or (self.d_conv not in [2, 3, 4]):
             conv_state.copy_(torch.roll(conv_state, shifts=-1, dims=-1))  # Update state (B D W)
             conv_state[:, :, -1] = x
             x = torch.sum(conv_state * rearrange(self.conv1d.weight, "d 1 w -> d w"), dim=-1)  # (B D)

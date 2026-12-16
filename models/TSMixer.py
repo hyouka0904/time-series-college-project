@@ -1,29 +1,46 @@
-import torch
+from layers.StandardNorm import Normalize
 import torch.nn as nn
+
+
+class TimeFeatureNorm(nn.BatchNorm1d):
+    """Independent batch statistics per (time, feature), as in Keras axis=[1, 2]."""
+
+    def forward(self, x):
+        flat = x.flatten(1)
+        if self.training and x.size(0) == 1:
+            # A singleton batch has no variance estimate. Use running statistics.
+            out = nn.functional.batch_norm(flat, self.running_mean, self.running_var,
+                                           self.weight, self.bias, False, eps=self.eps)
+        else:
+            out = super().forward(flat)
+        return out.reshape_as(x)
 
 
 class ResBlock(nn.Module):
     def __init__(self, configs):
         super(ResBlock, self).__init__()
 
+        size = configs.seq_len * configs.enc_in
+        self.time_norm = TimeFeatureNorm(size, eps=1e-3, momentum=0.01)
+        self.feature_norm = TimeFeatureNorm(size, eps=1e-3, momentum=0.01)
         self.temporal = nn.Sequential(
-            nn.Linear(configs.seq_len, configs.d_model),
+            nn.Linear(configs.seq_len, configs.seq_len),
             nn.ReLU(),
-            nn.Linear(configs.d_model, configs.seq_len),
             nn.Dropout(configs.dropout)
         )
 
         self.channel = nn.Sequential(
             nn.Linear(configs.enc_in, configs.d_model),
             nn.ReLU(),
+            nn.Dropout(configs.dropout),
             nn.Linear(configs.d_model, configs.enc_in),
             nn.Dropout(configs.dropout)
         )
 
     def forward(self, x):
         # x: [B, L, D]
-        x = x + self.temporal(x.transpose(1, 2)).transpose(1, 2)
-        x = x + self.channel(x)
+        x = x + self.temporal(self.time_norm(x).transpose(1, 2)).transpose(1, 2)
+        x = x + self.channel(self.feature_norm(x))
 
         return x
 
@@ -41,12 +58,11 @@ class Model(nn.Module):
         # --use_norm 0 restores the earlier TSLib behaviour without it.
         self.use_norm = bool(getattr(configs, 'use_norm', 1))
 
+        self.revin = Normalize(configs.enc_in, affine=self.use_norm)
+
     def forecast(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask=None):
         if self.use_norm:
-            means = x_enc.mean(1, keepdim=True).detach()
-            x_enc = x_enc - means
-            stdev = torch.sqrt(torch.var(x_enc, dim=1, keepdim=True, unbiased=False) + 1e-5)
-            x_enc = x_enc / stdev
+            x_enc = self.revin(x_enc, "norm")
 
         # x: [B, L, D]
         for i in range(self.layer):
@@ -54,7 +70,7 @@ class Model(nn.Module):
         enc_out = self.projection(x_enc.transpose(1, 2)).transpose(1, 2)
 
         if self.use_norm:
-            enc_out = enc_out * stdev + means
+            enc_out = self.revin(enc_out, "denorm")
         return enc_out
 
     def forward(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask=None):

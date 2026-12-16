@@ -432,6 +432,7 @@ class FourierCrossAttentionW(nn.Module):
             xq_ft_[:, :, :, i] = xq_ft[:, :, :, j]
 
         xk_ft_ = torch.zeros(B, H, E, len(self.index_k_v), device=xq.device, dtype=torch.cfloat)
+        xv_ft_ = torch.fft.rfft(xv, dim=-1)[..., self.index_k_v]
         xk_ft = torch.fft.rfft(xk, dim=-1)
         for i, j in enumerate(self.index_k_v):
             xk_ft_[:, :, :, i] = xk_ft[:, :, :, j]
@@ -443,7 +444,7 @@ class FourierCrossAttentionW(nn.Module):
             xqk_ft = torch.complex(xqk_ft, torch.zeros_like(xqk_ft))
         else:
             raise Exception('{} actiation function is not implemented'.format(self.activation))
-        xqkv_ft = self.compl_mul1d("bhxy,bhey->bhex", xqk_ft, xk_ft_)
+        xqkv_ft = self.compl_mul1d("bhxy,bhey->bhex", xqk_ft, xv_ft_)
 
         xqkvw = xqkv_ft
         out_ft = torch.zeros(B, H, E, L // 2 + 1, device=xq.device, dtype=torch.cfloat)

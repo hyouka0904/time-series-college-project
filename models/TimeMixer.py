@@ -1,3 +1,4 @@
+from copy import copy
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -17,11 +18,11 @@ class DFT_series_decomp(nn.Module):
 
     def forward(self, x):
         xf = torch.fft.rfft(x, dim=1)
-        freq = abs(xf)
-        freq[0] = 0
-        top_k_freq, top_list = torch.topk(freq, k=self.top_k)
-        xf[freq <= top_k_freq.min()] = 0
-        x_season = torch.fft.irfft(xf, dim=1)
+        # Select non-DC frequencies separately for each sample and channel.
+        k = min(self.top_k, xf.size(1) - 1)
+        indices = xf[:, 1:].abs().topk(k, dim=1).indices + 1
+        selected = torch.zeros_like(xf).scatter(1, indices, xf.gather(1, indices))
+        x_season = torch.fft.irfft(selected, n=x.size(1), dim=1)
         x_trend = x - x_season
         return x_season, x_trend
 
@@ -192,6 +193,10 @@ class Model(nn.Module):
             # Past-decomposable mixing needs at least two scales (the paper uses 3 layers, window 2, avg).
             raise ValueError('TimeMixer needs --down_sampling_layers >= 1, --down_sampling_window >= 2 and '
                              '--down_sampling_method avg|max|conv (paper setting: 3, 2, avg)')
+        # The classifier embeds all variables jointly before applying the padding mask.
+        if configs.task_name == "classification":
+            configs = copy(configs)
+            configs.channel_independence = 0
         self.configs = configs
         self.task_name = configs.task_name
         self.seq_len = configs.seq_len

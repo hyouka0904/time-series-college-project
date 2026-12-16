@@ -5,7 +5,8 @@ import glob
 import re
 import torch
 from torch.utils.data import Dataset, DataLoader
-from sklearn.preprocessing import StandardScaler
+from sklearn.preprocessing import MinMaxScaler, StandardScaler
+from sklearn.model_selection import train_test_split
 from utils.timefeatures import time_features
 from data_provider.m4 import M4Dataset, M4Meta
 from data_provider.uea import subsample, interpolate_missing, Normalizer
@@ -62,6 +63,13 @@ class Dataset_ETT_hour(Dataset):
             
         border1s = [0, 12 * 30 * 24 - self.seq_len, 12 * 30 * 24 + 4 * 30 * 24 - self.seq_len]
         border2s = [12 * 30 * 24, 12 * 30 * 24 + 4 * 30 * 24, 12 * 30 * 24 + 8 * 30 * 24]
+        if getattr(self.args, 'etth_protocol', 'tslib') == 'frets':
+            # Fit on TRAIN only. Each evaluation window may use earlier history.
+            n = len(df_raw)
+            train_end, val_end = n * 7 // 10, n * 9 // 10
+            border1s = [0, train_end - self.seq_len, val_end - self.seq_len]
+            border2s = [train_end, val_end, n]
+            self.scaler = MinMaxScaler()
         border1 = border1s[self.set_type]
         border2 = border2s[self.set_type]
 
@@ -85,7 +93,7 @@ class Dataset_ETT_hour(Dataset):
             df_stamp['day'] = df_stamp.date.apply(lambda row: row.day, 1)
             df_stamp['weekday'] = df_stamp.date.apply(lambda row: row.weekday(), 1)
             df_stamp['hour'] = df_stamp.date.apply(lambda row: row.hour, 1)
-            data_stamp = df_stamp.drop(['date'], 1).values
+            data_stamp = df_stamp.drop(columns=['date']).values
         elif self.timeenc == 1:
             data_stamp = time_features(pd.to_datetime(df_stamp['date'].values), freq=self.freq)
             data_stamp = data_stamp.transpose(1, 0) 
@@ -187,7 +195,7 @@ class Dataset_ETT_minute(Dataset):
             df_stamp['hour'] = df_stamp.date.apply(lambda row: row.hour, 1)
             df_stamp['minute'] = df_stamp.date.apply(lambda row: row.minute, 1)
             df_stamp['minute'] = df_stamp.minute.map(lambda x: x // 15)
-            data_stamp = df_stamp.drop(['date'], 1).values
+            data_stamp = df_stamp.drop(columns=['date']).values
         elif self.timeenc == 1:
             data_stamp = time_features(pd.to_datetime(df_stamp['date'].values), freq=self.freq)
             data_stamp = data_stamp.transpose(1, 0)
@@ -297,7 +305,7 @@ class Dataset_Custom(Dataset):
             df_stamp['day'] = df_stamp.date.apply(lambda row: row.day, 1)
             df_stamp['weekday'] = df_stamp.date.apply(lambda row: row.weekday(), 1)
             df_stamp['hour'] = df_stamp.date.apply(lambda row: row.hour, 1)
-            data_stamp = df_stamp.drop(['date'], 1).values
+            data_stamp = df_stamp.drop(columns=['date']).values
         elif self.timeenc == 1:
             data_stamp = time_features(pd.to_datetime(df_stamp['date'].values), freq=self.freq)
             data_stamp = data_stamp.transpose(1, 0)
@@ -356,16 +364,15 @@ class Dataset_M4(Dataset):
         self.__read_data__()
 
     def __read_data__(self):
-        # M4Dataset.initialize()
+        # Hold out one horizon from TRAIN. The final forecast uses all history.
+        dataset = M4Dataset.load(training=self.flag != 'test', dataset_file=self.root_path)
+        selected = dataset.groups == self.seasonal_patterns
+        self.ids = dataset.ids[selected]
+        self.timeseries = [v[~np.isnan(v)] for v in dataset.values[selected]]
         if self.flag == 'train':
-            dataset = M4Dataset.load(training=True, dataset_file=self.root_path)
-        else:
-            dataset = M4Dataset.load(training=False, dataset_file=self.root_path)
-        training_values = np.array(
-            [v[~np.isnan(v)] for v in
-             dataset.values[dataset.groups == self.seasonal_patterns]])  # split different frequencies
-        self.ids = np.array([i for i in dataset.ids[dataset.groups == self.seasonal_patterns]])
-        self.timeseries = [ts for ts in training_values]
+            self.timeseries = [ts[:-self.pred_len] for ts in self.timeseries]
+        elif self.flag == 'val':
+            self.timeseries = [ts[-self.pred_len:] for ts in self.timeseries]
 
     def __getitem__(self, index):
         insample = np.zeros((self.seq_len, 1))
@@ -383,8 +390,9 @@ class Dataset_M4(Dataset):
         insample_mask[-len(insample_window):, 0] = 1.0
         outsample_window = sampled_timeseries[
                            max(0, cut_point - self.label_len):min(len(sampled_timeseries), cut_point + self.pred_len)]
-        outsample[:len(outsample_window), 0] = outsample_window
-        outsample_mask[:len(outsample_window), 0] = 1.0
+        start = max(0, self.label_len - cut_point)
+        outsample[start:start + len(outsample_window), 0] = outsample_window
+        outsample_mask[start:start + len(outsample_window), 0] = 1.0
         return insample, outsample, insample_mask, outsample_mask
 
     def __len__(self):
@@ -495,16 +503,12 @@ class MSLSegLoader(Dataset):
             test_data   = np.load(test_path)
             test_label  = np.load(label_path)
 
-        self.scaler.fit(train_data)
-        train_data = self.scaler.transform(train_data)
-        test_data  = self.scaler.transform(test_data)
-
-        self.train = train_data
-        self.test  = test_data
+        # Chronological holdout; no training window may cross the boundary.
+        split = int(len(train_data) * 0.8)
+        self.train = self.scaler.fit_transform(train_data[:split])
+        self.val = self.scaler.transform(train_data[split:])
+        self.test = self.scaler.transform(test_data)
         self.test_labels = test_label
-
-        data_len = len(self.train)
-        self.val = self.train[int(data_len * 0.8):]
 
         print("test:", self.test.shape)
         print("train:", self.train.shape)
@@ -739,7 +743,24 @@ class UEAloader(Dataset):
         self.args = args
         self.root_path = root_path
         self.flag = flag
-        self.all_df, self.labels_df = self.load_all(root_path, file_list=file_list, flag=flag)
+        split = "TRAIN" if flag == "VAL" else flag
+        self.all_df, self.labels_df = self.load_all(root_path, file_list=file_list, flag=split)
+        if flag in ("TRAIN", "VAL"):
+            labels = self.labels_df.iloc[:, 0]
+            train, valid = train_test_split(
+                labels.index, test_size=max(len(self.class_names), int(np.ceil(len(labels) * 0.2))),
+                stratify=labels, random_state=args.seed)
+            fit = self.all_df.loc[train]
+            args.uea_stats = (fit.mean(), fit.std())
+            args.uea_classes = self.class_names
+            ids = train if flag == "TRAIN" else valid
+            self.all_df = self.all_df.loc[ids]
+            self.labels_df = self.labels_df.loc[ids]
+        elif flag == "TEST":
+            if not self.class_names.isin(args.uea_classes).all():
+                raise ValueError("TEST contains a class absent from TRAIN")
+            codes = args.uea_classes.get_indexer(self.class_names)
+            self.labels_df.iloc[:, 0] = codes[self.labels_df.iloc[:, 0].to_numpy()]
         self.all_IDs = self.all_df.index.unique()  # all sample IDs (integer indices 0 ... num_samples-1)
 
         if limit_size is not None:
@@ -755,7 +776,8 @@ class UEAloader(Dataset):
         self.feature_df = self.all_df
 
         # pre_process
-        normalizer = Normalizer()
+        mean, std = args.uea_stats
+        normalizer = Normalizer(mean=mean, std=std)
         self.feature_df = normalizer.normalize(self.feature_df)
         print(len(self.all_IDs))
 

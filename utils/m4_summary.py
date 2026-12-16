@@ -26,7 +26,10 @@ import os
 
 
 def group_values(values, groups, group_name):
-    return np.array([v[~np.isnan(v)] for v in values[groups == group_name]])
+    rows = [v[~np.isnan(v)] for v in values[groups == group_name]]
+    if len({len(row) for row in rows}) > 1:
+        return np.array(rows, dtype=object)
+    return np.stack(rows)
 
 
 def mase(forecast, insample, outsample, frequency):
@@ -64,7 +67,6 @@ class M4Summary:
         grouped_owa = OrderedDict()
 
         naive2_forecasts = pd.read_csv(self.naive_path).values[:, 1:].astype(np.float32)
-        naive2_forecasts = np.array([v[~np.isnan(v)] for v in naive2_forecasts])
 
         model_mases = {}
         naive2_smapes = {}
@@ -73,8 +75,11 @@ class M4Summary:
         grouped_mapes = {}
         for group_name in M4Meta.seasonal_patterns:
             file_name = self.file_path + group_name + "_forecast.csv"
-            if os.path.exists(file_name):
-                model_forecast = pd.read_csv(file_name).values
+            frame = pd.read_csv(file_name)
+            if "id" in frame:
+                ids = self.test_set.ids[self.test_set.groups == group_name]
+                frame = frame.set_index("id").loc[ids]
+            model_forecast = frame.to_numpy(dtype=float)
 
             naive2_forecast = group_values(naive2_forecasts, self.test_set.groups, group_name)
             target = group_values(self.test_set.values, self.test_set.groups, group_name)

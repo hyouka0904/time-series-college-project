@@ -1,10 +1,7 @@
-import math
-
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 
-from mamba_ssm import Mamba
+from layers.MambaBlock import Mamba_TimeVariant as Mamba
 
 from layers.Embed import DataEmbedding
 
@@ -14,10 +11,12 @@ class Model(nn.Module):
         super(Model, self).__init__()
         self.task_name = configs.task_name
         self.pred_len = configs.pred_len
+        if self.pred_len > configs.seq_len:
+            raise ValueError(
+                f"Mamba requires pred_len <= seq_len, got {self.pred_len} > {configs.seq_len}. "
+                "Increase --seq_len to at least --pred_len."
+            )
 
-        self.d_inner = configs.d_model * configs.expand
-        self.dt_rank = math.ceil(configs.d_model / 16) # TODO implement "auto"
-        
         self.embedding = DataEmbedding(configs.enc_in, configs.d_model, configs.embed, configs.freq, configs.dropout)
 
         self.mamba = Mamba(

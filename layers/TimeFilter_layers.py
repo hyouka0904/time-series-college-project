@@ -109,18 +109,6 @@ class mask_moe(nn.Module):
         self.softmax = nn.Softmax(2)
         self.top_p = top_p
 
-    def cv_squared(self, x):
-        eps = 1e-10
-        if x.shape[0] == 1:
-            return torch.tensor([0], device=x.device, dtype=x.dtype)
-        return x.float().var() / (x.float().mean() ** 2 + eps)
-
-    def cross_entropy(self, x):
-        eps = 1e-10
-        if x.shape[0] == 1:
-            return torch.tensor([0], device=x.device, dtype=x.dtype)
-        return -torch.mul(x, torch.log(x + eps)).sum(dim=1).mean()
-
     def noisy_top_k_gating(self, x, is_training, noise_epsilon=1e-2):
         clean_logits = self.gate(x)
         if self.noisy_gating and is_training:
@@ -133,7 +121,10 @@ class mask_moe(nn.Module):
 
         # Convert logits to probabilities
         logits = self.softmax(logits)
-        loss_dynamic = self.cross_entropy(logits)
+        # TimeFilter equations 16–18: reduce across experts for each patch.
+        probs = logits.float()
+        loss_dynamic = -(probs * probs.clamp_min(1e-10).log()).sum(-1).mean()
+        loss_importance = (probs.std(-1, unbiased=False) / probs.mean(-1).clamp_min(1e-10)).mean()
 
         sorted_probs, sorted_indices = torch.sort(logits, descending=True)
         cumulative_probs = torch.cumsum(sorted_probs, dim=-1)
@@ -148,10 +139,7 @@ class mask_moe(nn.Module):
         top_p_mask[
             zero_indices[0], zero_indices[1], sorted_indices[zero_indices[0], zero_indices[1], zero_indices[2]]] = 1
 
-        sorted_probs = torch.where(mask, 0.0, sorted_probs)
-        loss_importance = self.cv_squared(sorted_probs.sum(0))
-        lambda_2 = 0.1
-        loss = loss_importance + lambda_2 * loss_dynamic
+        loss = loss_importance + 0.1 * loss_dynamic
 
         return top_p_mask, loss
 
@@ -163,7 +151,7 @@ class mask_moe(nn.Module):
 
         mask_base = torch.eye(L, device=device, dtype=dtype).unsqueeze(0).unsqueeze(0)
         if self.top_p == 0.0:
-            return mask_base, 0.0
+            return mask_base, x.new_zeros(())
 
         x = x.reshape(B * H, L, L)
         gates, loss = self.noisy_top_k_gating(x, self.training)

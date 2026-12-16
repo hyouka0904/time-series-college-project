@@ -95,6 +95,13 @@ class Model(nn.Module):
         self.stride4 = 6
         self.patch_len4 = 32
         self.patch_num1 = int((self.seq_len - self.patch_len2) // self.stride2) + 2
+        if self.task_name in ("long_term_forecast", "short_term_forecast"):
+            if self.pred_len <= 0 or self.pred_len % 8:
+                raise ValueError("MultiPatchFormer requires a positive pred_len divisible by 8")
+            counts = [(self.seq_len - size) // stride + 2 for size, stride in
+                      ((self.patch_len3, self.stride3), (self.patch_len4, self.stride4))]
+            if self.patch_num1 < 1 or any(n != self.patch_num1 for n in counts):
+                raise ValueError("MultiPatchFormer requires equal patch counts across scales, try seq_len=96")
         self.padding_patch_layer1 = nn.ReplicationPad1d((0, self.stride1))
         self.padding_patch_layer2 = nn.ReplicationPad1d((0, self.stride2))
         self.padding_patch_layer3 = nn.ReplicationPad1d((0, self.stride3))
@@ -352,14 +359,14 @@ class Model(nn.Module):
             return dec_out[:, -self.pred_len :, :]  # [B, L, D]
         if self.task_name == "imputation":
             raise NotImplementedError(
-                "Task imputation for WPMixer is temporarily not supported"
+                "Task imputation for MultiPatchFormer is temporarily not supported"
             )
         if self.task_name == "anomaly_detection":
             raise NotImplementedError(
-                "Task anomaly_detection for WPMixer is temporarily not supported"
+                "Task anomaly_detection for MultiPatchFormer is temporarily not supported"
             )
         if self.task_name == "classification":
             raise NotImplementedError(
-                "Task classification for WPMixer is temporarily not supported"
+                "Task classification for MultiPatchFormer is temporarily not supported"
             )
         return None

@@ -1,0 +1,16 @@
+{
+  "revision": "2b66e59ee19dac8f6f19fb5d4997f289fdfea357",
+  "sha256": {
+    "ETT-small/ETTh1.csv": "f18de3ad269cef59bb07b5438d79bb3042d3be49bdeecf01c1cd6d29695ee066",
+    "ETT-small/ETTm2.csv": "db973ca252c6410a30d0469b13d696cf919648d0f3fd588c60f03fdbdbadd1fd",
+    "m4/M4-info.csv": "26a75cc9b9f65e351b39b0bdbb7e3464ac837df0baf541ab55abdd2ba1a14c88",
+    "m4/submission-Naive2.csv": "f9610c625d6dee654ec458dcd07fb39373d065efc33b4f17d94c50b2aef00ef9",
+    "m4/test.npz": "134249cd801d51507af9de3c77b4c789da4de96cb5a2d2fe2988cac138820d32",
+    "m4/training.npz": "1799e5334656df0e7ff68ea016f555aa23e5460890e5f92a59f907deba5a7914",
+    "MSL/MSL_test.npy": "8b479ebeeabb63ff636e8adeb095a7bcc46a0cdc7befa189b45b05b1e90c9425",
+    "MSL/MSL_test_label.npy": "23e120c30a645000f093ff5311de177601b8220ba3ca4281c6376883444f7b97",
+    "MSL/MSL_train.npy": "d767ecfc8ea344f7a6e78f815a84dc7923f600df1beb14359f3e73202148b058",
+    "JapaneseVowels/JapaneseVowels_TEST.ts": "41760aefffc8e4dd221ae33954ddbab2df8c15fd66ca0efe08b744e962311ac2",
+    "JapaneseVowels/JapaneseVowels_TRAIN.ts": "72736f735163ce25d1dab5566a1115254601642db12c3b72b3ca5f49aafc95be"
+  }
+}

@@ -11,7 +11,9 @@ def FFT_for_Period(x, k=2):
     xf = torch.fft.rfft(x, dim=1)
     # find period by amplitudes
     frequency_list = abs(xf).mean(0).mean(-1)
-    frequency_list[0] = 0
+    if not 1 <= k < frequency_list.numel():
+        raise ValueError('top_k must be between 1 and half the sequence length')
+    frequency_list[0] = -torch.inf  # exclude DC even for a flat signal
     _, top_list = torch.topk(frequency_list, k)
     top_list = top_list.detach().cpu().numpy()
     period = x.shape[1] // top_list

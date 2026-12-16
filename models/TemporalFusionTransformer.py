@@ -13,7 +13,7 @@ TypePos = namedtuple('TypePos', ['static', 'observed'])
 
 # When you want to use new dataset, please add the index of 'static, observed' columns here.
 # 'known' columns needn't be added, because 'known' inputs are automatically judged and provided by the program.
-datatype_dict = {'ETTh1': TypePos([], [x for x in range(7)]),
+datatype_dict = {'m4': TypePos([], [0]), 'ETTh1': TypePos([], [x for x in range(7)]),
                  'ETTm1': TypePos([], [x for x in range(7)])}
 
 
@@ -61,6 +61,7 @@ class TFTEmbedding(nn.Module):
     def __init__(self, configs):
         super(TFTEmbedding, self).__init__()
         self.pred_len = configs.pred_len
+        self.known_len = get_known_len(configs.embed, configs.freq)
         self.static_pos = datatype_dict[configs.data].static
         self.observed_pos = datatype_dict[configs.data].observed
         self.static_len = len(self.static_pos)
@@ -82,6 +83,13 @@ class TFTEmbedding(nn.Module):
         # observed_input: [B,T,C,d_model]
         observed_input = torch.stack([embed(x_enc[:,:,self.observed_pos[i]].unsqueeze(-1), None) for i, embed in enumerate(self.observed_embedding)], dim=-2)
 
+        if x_mark_enc is None and x_mark_dec is None:
+            # M4 provides no known calendar covariates. Mask their embeddings.
+            batch, length, _, width = observed_input.shape
+            known = observed_input.new_zeros(batch, length + self.pred_len, self.known_len, width)
+            return static_input, observed_input, known
+        if x_mark_enc is None or x_mark_dec is None:
+            raise ValueError('Supply both encoder and decoder timestamps or omit both.')
         x_mark = torch.cat([x_mark_enc, x_mark_dec[:,-self.pred_len:,:]], dim=-2)
         # known_input: [B,T,C,d_model]
         known_input = self.known_embedding(x_mark)
@@ -304,6 +312,5 @@ class Model(nn.Module):
     def forward(self, x_enc, x_mark_enc, x_dec, x_mark_dec):
         if self.task_name == 'long_term_forecast' or self.task_name == 'short_term_forecast':
             dec_out = self.forecast(x_enc, x_mark_enc, x_dec, x_mark_dec)  # [B,pred_len,C]
-            dec_out = torch.cat([torch.zeros_like(x_enc), dec_out], dim=1)
-            return dec_out  # [B, T, D]
+            return dec_out[:, -self.pred_len:, :]
         return None

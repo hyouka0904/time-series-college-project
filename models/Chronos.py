@@ -1,22 +1,16 @@
 import torch
 from torch import nn
-from layers.Transformer_EncDec import Encoder, EncoderLayer
-from layers.SelfAttention_Family import FullAttention, AttentionLayer
-from layers.Embed import PatchEmbedding
 from chronos import BaseChronosPipeline
 
 
 class Model(nn.Module):
     def __init__(self, configs):
-        """
-        patch_len: int, patch len for patch_embedding
-        stride: int, stride for patch_embedding
-        """
         super().__init__()
+        source = getattr(configs, "pretrained_path", None) or "amazon/chronos-bolt-base"
         self.model = BaseChronosPipeline.from_pretrained(
-            "amazon/chronos-bolt-base",
-            device_map="cuda",  # use "cpu" for CPU inference and "mps" for Apple Silicon
-            torch_dtype=torch.bfloat16,
+            source,
+            device_map=str(configs.device),  # use "cpu" for CPU inference and "mps" for Apple Silicon
+            torch_dtype=torch.float32,
         )
         self.task_name = configs.task_name
         self.seq_len = configs.seq_len
@@ -30,7 +24,7 @@ class Model(nn.Module):
             outputs.append(output)
         dec_out = torch.stack(outputs, dim=-1)
 
-        return dec_out
+        return dec_out.to(x_enc.device)
 
     def forward(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask=None):
         if self.task_name == 'zero_shot_forecast':

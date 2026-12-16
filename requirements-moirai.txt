@@ -1,0 +1,11 @@
+# Install in a separate Python 3.11 environment (uni2ts requires torch < 2.5).
+uni2ts==2.0.0
+torch==2.4.1
+transformers==4.40.1
+sktime==0.35.0
+PyWavelets
+patool
+matplotlib
+tabulate
+reformer-pytorch==1.4.4
+pyarrow<21

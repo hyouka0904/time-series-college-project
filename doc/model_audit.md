@@ -2,7 +2,9 @@
 
 範圍：`models/` 全部 44 個檔案與 `layers/` 共用元件。論文連結取自上游 README。
 
-**論文對照的狀態：未完成。** 這個雲端環境讀不到論文：WebFetch 解析不到 arxiv.org／openreview.net，直接下載 PDF 的請求也被權限擋下。下表「論文對照」一欄只有標「依記憶」的幾項，那是我對該論文的記憶，**還沒有和原文核對**。其餘欄位是實際跑程式驗證過的結果。
+[復現評分表](reproduction.md)記錄本機分數與差距。[上游 README](https://github.com/thuml/Time-Series-Library#main-result) 對應 40 篇來源、41 個模型檔。下載 38 份 PDF。Crossformer 和 MICN 透過搜尋索引讀取 OpenReview 的 PDF 文字，部分表格解析不完整。下表是主要元件與實驗條件的初步核對，尚未逐式驗證每個分支。DWT、CNN、Graph 為專題實作，只跑相容性測試。
+
+**舊權重需重訓。** TSMixer 改過參數結構。FreTS、FEDformer、Koopa、TimeFilter 等即使能載入舊檔，計算結果也會不同。分類、M4、MSL 的資料切分也已改動。
 
 ## 一、已修正的 bug（commit 1aa7eb1）
 
@@ -12,59 +14,63 @@
 | `layers/SelfAttention_Family.py` ProbAttention | 回傳 `[B, H, L, D]`，但 `AttentionLayer` 用 `view(B, L, -1)` 當成 `[B, L, H, D]`，把 head 和時間步交錯打亂 | Informer 的注意力輸出在時間軸上錯位。參考實作只在 decoder self-attention 刻意 mix，encoder 不 mix；現在統一成不 mix |
 | 同上 `_prob_QK` | `.squeeze()` 沒指定維度，B 或 H 為 1 時會一起被壓掉 | `n_heads=1` 時形狀錯誤 |
 | `models/TimeMixer.py` | `run.py` 預設不降採樣（`down_sampling_layers=0`、method None）時直接崩潰；多尺度混合本來就需要至少兩個尺度 | 改成建構時就報錯，並說明需要的參數（論文設定 3 層、window 2、avg） |
-| `models/TSMixer.py` | 依記憶：論文在模型外包 RevIN，TSLib 版本沒有 | 加上 RevIN（`--use_norm`，預設開；`--use_norm 0` 回到舊行為）。**這會改變專題的 TSMixer baseline**，見 HANDOFF |
+| `models/TSMixer.py` | 論文附錄 B 的長期預測包含 RevIN | 加上 RevIN（`--use_norm`，預設開；`--use_norm 0` 只停用外層正規化）。**這會改變專題的 TSMixer baseline**，見 HANDOFF |
 
-## 二、全模型執行檢查
+## 二、本地驗證
 
-用 `run.py` 的預設參數（d_model 32、seq 96、pred 96、7 通道），batch 4 和 batch 1 各做一次前向傳播，檢查輸出形狀 `[B, 96, 7]` 和數值有限。
+使用 34 個非預訓練模型做合成資料前向與反向測試。ETSformer 要求兩端層數相同，TimeMixer 設定三層平均降採樣，Koopa 測試以固定頻帶代替讀檔，真實訓練由訓練資料選頻帶。七個預訓練封裝皆以已驗證權重跑完整段 ETTh1 單變量測試。
 
-| 結果 | 模型 |
-|---|---|
-| 通過 | Autoformer, Crossformer, DLinear, FEDformer, FiLM, FreTS, Informer, LightTS, MSGNet, MambaSimple, MultiPatchFormer, Nonstationary_Transformer, PAttn, PatchTST, Pyraformer, Reformer, SegRNN, TSMixer, TiDE, TimeFilter, TimesNet, Transformer, WPMixer, iTransformer |
-| 通過，但有參數限制 | ETSformer（`e_layers` 必須等於 `d_layers`）；MICN（`label_len` 必須等於 `seq_len`，TSLib 腳本都這樣設）；TimeMixer（需要降採樣參數，見上）；SCINet（輸出 `seq_len+pred_len`，由 Exp 取最後 `pred_len`，屬設計） |
-| 這裡無法檢查 | Koopa（建構時要讀訓練資料算頻譜；本機沒有資料時會從 huggingface.co 下載，被網路擋）；TemporalFusionTransformer（只支援 `datatype_dict` 裡有定義的資料集，`--data custom` 會 KeyError）；Mamba、MambaSingleLayer（需要 `mamba_ssm`，只有 CUDA）；KANAD（異常偵測）；Chronos, Chronos2, TiRex, Sundial, TimeMoE, Moirai, TimesFM（要下載預訓練權重） |
+## 三、模型及對應來源
 
-## 三、逐模型清單
+| 程式 | 論文 | 主要元件、變更與限制 |
+|---|---|---|
+| [Autoformer](../models/Autoformer.py) | [原文](https://arxiv.org/pdf/2106.13008) | 序列分解、移動平均和延遲聚合。重跑填補與 MSL，不能用這些分數驗證原文的長期預測表。 |
+| [Chronos](../models/Chronos.py) | [原文](https://arxiv.org/pdf/2403.07815) | 載入 Chronos-Bolt Base，輸出分位數後聚合。原連結介紹的是離散 token 版 Chronos，權重代際不同。 |
+| [Chronos2](../models/Chronos2.py) | [原文](https://arxiv.org/pdf/2510.15821) | 多變量上下文與分位數預測。單變量 OT 測試沒有驗證跨序列學習增益。 |
+| [Crossformer](../models/Crossformer.py) | [原文](https://openreview.net/pdf?id=vSVLM2j9eie) | 分段嵌入與兩階段注意力，跨通道透過 router 聚合。表 7 的 ETTh1 預測長度為 24、48、168、336、720，不能直接套用於上游的 96 步。 |
+| [DLinear](../models/DLinear.py) | [原文](https://arxiv.org/pdf/2205.13504.pdf) | 移動平均分成趨勢及殘差，各有一個線性映射。預設跨通道共用權重，回看 336。 |
+| [ETSformer](../models/ETSformer.py) | [原文](https://arxiv.org/pdf/2202.01381) | 指數平滑與 Fourier 季節分量。對齊編碼器及解碼器深度，以 gather 選出各通道的頻率，頻率表和索引在同一裝置。 |
+| [FEDformer](../models/FEDformer.py) | [原文](https://arxiv.org/pdf/2201.12740) | 式 4 和 7。修正抽樣頻率回填、V 路徑與注意力軸，解碼長度改用 label_len。Wavelets 子分支未單獨復現。 |
+| [FiLM](../models/FiLM.py) | [原文](https://arxiv.org/pdf/2205.08897) | Legendre 投影、頻譜卷積與多尺度重建。移除寫死的 CUDA 裝置，狀態跟隨輸入。 |
+| [FreTS](../models/FreTS.py) | [原文](https://arxiv.org/pdf/2311.06184.pdf) | 複數矩陣乘法取代只取對角線的 einsum，整數 0 可啟動通道分支。表 2 採 min-max 與 MAE、RMSE。 |
+| [Informer](../models/Informer.py) | [原文](https://arxiv.org/pdf/2012.07436) | ProbSparse 與蒸餾。先前修正軸順序及單一 head，分類實驗不代表原文的長序列結果。 |
+| [KANAD](../models/KANAD.py) | [原文](https://arxiv.org/pdf/2411.00278) | 餘弦階次基底與卷積重建。只支援異常偵測。原文的事件評估與逐點 F1 分開解讀。 |
+| [Koopa](../models/Koopa.py) | [原文](https://arxiv.org/pdf/2305.18803.pdf) | 頻譜遮罩、變動及固定 Koopman 算子。依附錄用 T/2 分段，修正奇數長度與前補齊後的還原。 |
+| [LightTS](../models/LightTS.py) | [原文](https://arxiv.org/pdf/2207.01186) | IEBlock 與連續、間隔抽樣。檢驗 ETTh1 多變量預測。 |
+| [MICN](../models/MICN.py) | [原文](https://openreview.net/pdf?id=zt53IDUR1U) | 多尺度分解、下採樣卷積及等距卷積。修復歷史標記與預測段的對接。附錄 A.2 設定單層 MIC，卷積核 12 和 16，對應 d_layers=1。 |
+| [MSGNet](../models/MSGNet.py) | [原文](https://arxiv.org/pdf/2401.00423) | 以頻譜挑選尺度並學習跨變量圖。主要元件是 ScaleGraphBlock 與 MSGBlock。 |
+| [Mamba](../models/Mamba.py) | [原文](https://arxiv.org/pdf/2312.00752) | 選擇性狀態空間。Mamba 與 MambaSimple 共用一篇來源。原文未提供 ETTh1 直接基準，前者在缺少 CUDA 擴充時可用 PyTorch 遞推。兩者均要求 pred_len ≤ seq_len，超出會明確報錯。 |
+| [MambaSimple](../models/MambaSimple.py) | [原文](https://arxiv.org/pdf/2312.00752) | 純 PyTorch 的殘差堆疊及 RMSNorm。與 Mamba 的單層時間序列封裝分開計分。 |
+| [MambaSingleLayer](../models/MambaSingleLayer.py) | [原文](https://arxiv.org/pdf/2604.15174) | MambaSL 分類。靜態與時變 B、C 和時間步長可切換。JapaneseVowels 由頭訓練，不使用作者保存的最佳權重。 |
+| [Moirai](../models/Moirai.py) | [原文](https://arxiv.org/pdf/2402.02592) | uni2ts 的 Moirai 2.0 Small，按變量預測。上游連結為初代論文，不能直接對照其數字。 |
+| [MultiPatchFormer](../models/MultiPatchFormer.py) | [原文](https://www.nature.com/articles/s41598-024-82417-4.pdf) | 多尺度 patch、時間與通道注意力。ETTh1 的長度 96 預測以多變量表對照。 |
+| [Nonstationary_Transformer](../models/Nonstationary_Transformer.py) | [原文](https://arxiv.org/pdf/2205.14415) | 以 Projector 推估 τ 與 δ 並還原非平穩訊息。分類缺少專屬上游腳本，沿用 TimesNet 訓練參數。 |
+| [PAttn](../models/PAttn.py) | [原文](https://arxiv.org/pdf/2406.16964) | 切片、線性投影、注意力及展平輸出。只驗證論文的 PAttn 基線，沒有重跑語言模型消融。 |
+| [PatchTST](../models/PatchTST.py) | [原文](https://arxiv.org/pdf/2211.14730) | 每個通道獨立切片，長度 16、步幅 8。表 3 的 /42 使用 336 輸入，/64 使用 512。補上獨立 head dropout。 |
+| [Pyraformer](../models/Pyraformer.py) | [原文](https://dsg.tuwien.ac.at/~sd/papers/ICLR_2022_SD_Pyraformer.pdf) | 金字塔跨尺度連結及遮罩。先前修正 DataEmbedding 的參數位置。本地測試使用一般 PyTorch 路徑。 |
+| [Reformer](../models/Reformer.py) | [原文](https://arxiv.org/pdf/2001.04451) | LSH 注意力套用到預測編碼器。原文的長文本任務與可逆殘差網路沒有 ETTh1 同設定分數。 |
+| [SCINet](../models/SCINet.py) | [原文](https://arxiv.org/pdf/2106.09305) | 奇偶分割及遞迴互動。移除對模型輸出額外加零的做法，只輸出預測區間。 |
+| [SegRNN](../models/SegRNN.py) | [原文](https://arxiv.org/pdf/2308.11200.pdf) | 分段 GRU 與平行解碼。表 4 的回看 720、段長 48、MAE 損失及三輪後 0.8 衰減，另列上游 96/24。 |
+| [Sundial](../models/Sundial.py) | [原文](https://arxiv.org/pdf/2502.00816) | 使用 128M 權重，從生成樣本取平均。固定遠端程式碼版本，使用 Transformers 4.40.1。 |
+| [TSMixer](../models/TSMixer.py) | [原文](https://arxiv.org/pdf/2303.06053.pdf) | 第 7–8 頁與附錄 B。時間混合一層，特徵混合兩層，兩個殘差分支前各自按時間和變量做 BatchNorm，外層使用可逆正規化。 |
+| [TemporalFusionTransformer](../models/TemporalFusionTransformer.py) | [原文](https://arxiv.org/pdf/1912.09363) | 變量選擇、門控殘差與時間融合。移除預測前多餘零列。欄位配置目前只定義 ETTh1 與 ETTm1。 |
+| [TiDE](../models/TiDE.py) | [原文](https://arxiv.org/pdf/2304.08424.pdf) | 殘差 MLP 時間編碼及解碼器。比較時需要另外核對協變量與歷史長度。 |
+| [TiRex](../models/TiRex.py) | [原文](https://arxiv.org/pdf/2505.23719) | 使用 TiRexZero 的 torch 後端及原作者 checkpoint。短預測範例無法驗證長視窗泛化。 |
+| [TimeFilter](../models/TimeFilter.py) | [原文](https://arxiv.org/pdf/2501.13041) | 式 16–18。修正 gate 熵的歸約軸、逐 patch 專家重要性與訓練損失。補齊各通道尾段，向量化三類遮罩。 |
+| [TimeMixer](../models/TimeMixer.py) | [原文](https://arxiv.org/pdf/2405.14616) | 多尺度過去分解、季節與趨勢混合、未來預測。選配 DFT 改成逐樣本、逐通道沿時間頻率選取，保留奇數長度。 |
+| [TimeMoE](../models/TimeMoE.py) | [原文](https://arxiv.org/pdf/2409.16040) | 50M 稀疏專家模型。取生成序列末段並反正規化。固定遠端程式碼版本。 |
+| [TimeXer](../models/TimeXer.py) | [原文](https://arxiv.org/pdf/2402.19072) | 內生切片和全域 token 連接外生變量。對照多變量 ETTh1 表，不混用單目標外生實驗。 |
+| [TimesFM](../models/TimesFM.py) | [原文](https://arxiv.org/pdf/2310.10688) | 套件改用有 2.5 API 的版本。實測權重為 2.5 200M，與初代 TimesFM 論文分開。 |
+| [TimesNet](../models/TimesNet.py) | [原文](https://arxiv.org/pdf/2210.02186) | 頻譜週期選擇與二維卷積。已跑四項任務，單一遮罩率不能和論文四種遮罩率平均相比。 |
+| [Transformer](../models/Transformer.py) | [原文](https://proceedings.neurips.cc/paper/2017/file/3f5ee243547dee91fbd053c1c4a845aa-Paper.pdf) | 多頭縮放點積、位置嵌入和前饋層。原論文是翻譯任務，時間序列預測沒有其原始 BLEU 可比性。 |
+| [WPMixer](../models/WPMixer.py) | [原文](https://arxiv.org/pdf/2412.17176) | 可逆小波分解、分頻帶 token 與特徵混合。讓 ETTh1 腳本指定 db2、兩層、tfactor 5、dfactor 8。依附錄分開設定 mixer 與嵌入 dropout。 |
+| [iTransformer](../models/iTransformer.py) | [原文](https://arxiv.org/pdf/2310.06625) | 變量為 token、沿歷史長度投影，結尾還原各變量尺度。使用作者 ETTh1 96→96 腳本設定。 |
 
-「論文對照」：⬜ 未對照；記憶 = 依記憶、待核對。
+## 任務支援及限制
 
-| 模型 | 論文 | 執行 | 論文對照 | 備註 |
-|---|---|---|---|---|
-| Transformer | NeurIPS 2017 | ✅ | ⬜ | |
-| Informer | AAAI 2021, arXiv 2012.07436 | ✅ 已修 | 記憶：decoder self-attention 的 mix | 見第一節 |
-| Autoformer | NeurIPS 2021, arXiv 2106.13008 | ✅ | ⬜ | `factor` 決定 top-k = factor·log L；run.py 預設 1，官方腳本用 3 |
-| FEDformer | ICML 2022, arXiv 2201.12740 | ✅ | ⬜ | 只有 Fourier 版本，modes 隨機選取 |
-| Reformer | ICLR 2020, arXiv 2001.04451 | ✅ | ⬜ | 用 reformer-pytorch 的 LSH attention |
-| Pyraformer | ICLR 2022, openreview 0EXmFzUn5I | ✅ 已修 | ⬜ | |
-| ETSformer | arXiv 2202.01381 | ✅ 限制 | ⬜ | |
-| Non-stationary Transformer | NeurIPS 2022, arXiv 2205.14415 | ✅ | ⬜ | tau、delta 由原始序列和 std/mean 學出，結構與論文描述一致（依記憶） |
-| Crossformer | ICLR 2023, openreview vSVLM2j9eie | ✅ | ⬜ | |
-| PatchTST | ICLR 2023, arXiv 2211.14730 | ✅ | ⬜ | |
-| iTransformer | ICLR 2024, arXiv 2310.06625 | ✅ | ⬜ | 內建 instance norm，與 DWT 包裝重疊 |
-| TimeXer | NeurIPS 2024, arXiv 2402.19072 | ✅ | ⬜ | |
-| DLinear | AAAI 2023, arXiv 2205.13504 | ✅ | ⬜ | |
-| LightTS | arXiv 2207.01186 | ✅ | ⬜ | |
-| TSMixer | arXiv 2303.06053 | ✅ 已改 | 記憶：RevIN、每層前的 BatchNorm、時間混合是單層 Linear(L→L) | 只補了 RevIN；BatchNorm 與時間 MLP 結構（TSLib 用 d_model 隱藏層的兩層 MLP）仍和論文不同 |
-| TiDE | arXiv 2304.08424 | ✅ | ⬜ | |
-| TimeMixer | ICLR 2024, arXiv 2405.14616 | ✅ 已修 | ⬜ | |
-| FreTS | NeurIPS 2023, arXiv 2311.06184 | ✅ | ⬜ | |
-| TimesNet | ICLR 2023, arXiv 2210.02186 | ✅ | ⬜ | |
-| MICN | ICLR 2023, openreview zt53IDUR1U | ✅ 限制 | ⬜ | |
-| SCINet | NeurIPS 2022, arXiv 2106.09305 | ✅ | ⬜ | |
-| FiLM | NeurIPS 2022, arXiv 2205.08897 | ✅ | ⬜ | |
-| SegRNN | arXiv 2308.11200 | ✅ | ⬜ | 用最後一個值做正規化 |
-| Koopa | NeurIPS 2023, arXiv 2305.18803 | 無法檢查 | ⬜ | |
-| TFT | arXiv 1912.09363 | 無法檢查 | ⬜ | 不支援 custom 資料集 |
-| Mamba / MambaSimple | arXiv 2312.00752 | MambaSimple ✅ | ⬜ | |
-| MambaSL (MambaSingleLayer) | ICLR 2026, openreview YDl4vqQqGP | 無法檢查 | ⬜ | 分類任務 |
-| PAttn | NeurIPS 2024, arXiv 2406.16964 | ✅ | ⬜ | |
-| WPMixer | AAAI 2025, arXiv 2412.17176 | ✅ | ⬜ | 專題的 DWT 層來自這裡 |
-| MultiPatchFormer | Sci. Rep. 2025 | ✅ | ⬜ | |
-| MSGNet | AAAI 2024, arXiv 2401.00423 | ✅ | ⬜ | |
-| TimeFilter | ICML 2025, arXiv 2501.13041 | ✅ | ⬜ | |
-| KAN-AD | ICML 2025, arXiv 2411.00278 | 無法檢查 | ⬜ | 異常偵測 |
-| Chronos / Chronos-2 / TiRex / Sundial / Time-MoE / Moirai / TimesFM | 見上游 README | 無法檢查 | ⬜ | zero-shot 包裝，需預訓練權重 |
+[跨任務測試](../tests/test_model_tasks.py)檢查輸出形狀、有限值與反向傳播。以下記錄目前封裝的限制。
 
-## 四、要完成論文對照還需要
-
-讓這個環境能讀論文（WebFetch 能解析 arxiv.org，或允許從 shell 下載 PDF），或在本地環境執行。完成後把上表的 ⬜ 改成 ✅／❌ 並附差異說明。
+- Koopa 和 PAttn 僅測長期預測。FreTS、Mamba、MambaSimple、MultiPatchFormer、SCINet、TSMixer、TemporalFusionTransformer、TimeXer 和 WPMixer 限預測任務。TiDE 另支援填補。這些模型未提供分類及異常偵測頭。
+- KANAD 用於異常偵測，MambaSingleLayer 用於分類。七個預訓練封裝僅驗證零樣本預測。
+- Mamba 與 MambaSimple 要求輸入至少和預測一樣長。SegRNN 的分段長度須同時整除輸入與輸出，M4 Weekly 可設為 13。MultiPatchFormer 的四種切片數量須相同，八段解碼要求預測長度能被 8 整除，因此 M4 測試採 Hourly 96→48。
+- TFT 的 M4 輸入沒有日曆資訊，將已知時間特徵的嵌入設為零。TimeMixer 分類頭採聯合通道嵌入。TimesNet 和 MSGNet 在常數輸入時也會排除零頻率。

@@ -1,23 +1,18 @@
 import torch
 from torch import nn
-from layers.Transformer_EncDec import Encoder, EncoderLayer
-from layers.SelfAttention_Family import FullAttention, AttentionLayer
-from layers.Embed import PatchEmbedding
 import timesfm
 
 
 class Model(nn.Module):
     def __init__(self, configs):
-        """
-        patch_len: int, patch len for patch_embedding
-        stride: int, stride for patch_embedding
-        """
         super().__init__()
+        source = getattr(configs, "pretrained_path", None) or "google/timesfm-2.5-200m-pytorch"
 
-        self.model = timesfm.TimesFM_2p5_200M_torch.from_pretrained("google/timesfm-2.5-200m-pytorch", torch_complie=True, device="cuda")
+        self.model = timesfm.TimesFM_2p5_200M_torch.from_pretrained(source, torch_compile=False)
         self.model.compile(
             timesfm.ForecastConfig(
                 max_context=configs.seq_len,
+                per_core_batch_size=min(getattr(configs, "batch_size", 16), 32),
                 max_horizon=configs.pred_len,
                 normalize_inputs=True,
                 use_continuous_quantile_head=True,

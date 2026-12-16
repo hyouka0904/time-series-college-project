@@ -17,7 +17,7 @@ class FourierFilter(nn.Module):
         xf = torch.fft.rfft(x, dim=1)
         mask = torch.ones_like(xf)
         mask[:, self.mask_spectrum, :] = 0
-        x_var = torch.fft.irfft(xf*mask, dim=1)
+        x_var = torch.fft.irfft(xf*mask, n=x.size(1), dim=1)
         x_inv = x - x_var
         
         return x_var, x_inv
@@ -191,7 +191,7 @@ class TimeVarKP(nn.Module):
 
         x_rec = self.decoder(x_rec) # B F PC
         x_rec = x_rec.reshape(B, self.freq, self.seg_len, self.enc_in)
-        x_rec = x_rec.reshape(B, -1, self.enc_in)[:, :self.input_len, :]  # B L C
+        x_rec = x_rec.reshape(B, -1, self.enc_in)[:, -self.input_len:, :]  # B L C
         
         x_pred = self.decoder(x_pred)     # B S PC
         x_pred = x_pred.reshape(B, self.step, self.seg_len, self.enc_in)
@@ -255,7 +255,10 @@ class Model(nn.Module):
         self.input_len = configs.seq_len
         self.pred_len = configs.pred_len
 
-        self.seg_len = self.pred_len
+        # Appendix: S = T / 2. One snapshot cannot identify the transition.
+        if self.input_len < 2:
+            raise ValueError("Koopa requires at least two observations")
+        self.seg_len = self.input_len // 2
         self.num_blocks = num_blocks
         self.dynamic_dim = dynamic_dim
         self.hidden_dim = hidden_dim

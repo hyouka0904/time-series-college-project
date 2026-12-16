@@ -1,19 +1,13 @@
 import torch
 from torch import nn
-from layers.Transformer_EncDec import Encoder, EncoderLayer
-from layers.SelfAttention_Family import FullAttention, AttentionLayer
-from layers.Embed import PatchEmbedding
-from tirex import load_model, ForecastModel
+from tirex import TiRexZero
 
 
 class Model(nn.Module):
     def __init__(self, configs):
-        """
-        patch_len: int, patch len for patch_embedding
-        stride: int, stride for patch_embedding
-        """
         super().__init__()
-        self.model = load_model("NX-AI/TiRex")
+        source = getattr(configs, "pretrained_path", None) or "NX-AI/TiRex"
+        self.model = TiRexZero.from_pretrained(source, backend="torch", device=str(configs.device))
         self.task_name = configs.task_name
         self.seq_len = configs.seq_len
         self.pred_len = configs.pred_len

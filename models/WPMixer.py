@@ -274,17 +274,19 @@ class Model(nn.Module):
         super(Model, self).__init__()
         self.args = args
         self.task_name = args.task_name
+        if self.task_name not in ("long_term_forecast", "short_term_forecast"):
+            raise NotImplementedError(f"Task {self.task_name} for WPMixer is temporarily not supported")
         self.wpmixerCore = WPMixerCore(input_length=self.args.seq_len,
                                        pred_length=self.args.pred_len,
-                                       wavelet_name=wavelet,
-                                       level=level,
+                                       wavelet_name=getattr(args, "wavelet", wavelet),
+                                       level=getattr(args, "dwt_level", level),
                                        batch_size=self.args.batch_size,
                                        channel=self.args.c_out,
                                        d_model=self.args.d_model,
                                        dropout=self.args.dropout,
-                                       embedding_dropout=self.args.dropout,
-                                       tfactor=tfactor,
-                                       dfactor=dfactor,
+                                       embedding_dropout=getattr(args, "wp_embed_dropout", 0.1),
+                                       tfactor=getattr(args, "wp_tfactor", tfactor),
+                                       dfactor=getattr(args, "wp_dfactor", dfactor),
                                        device=self.args.device,
                                        patch_len=self.args.patch_len,
                                        patch_stride=stride,

@@ -6,12 +6,8 @@ from utils.print_args import print_args
 import random
 import numpy as np
 
-if __name__ == '__main__':
-    fix_seed = 2021
-    random.seed(fix_seed)
-    torch.manual_seed(fix_seed)
-    np.random.seed(fix_seed)
 
+def build_parser():
     parser = argparse.ArgumentParser(description='TimesNet')
 
     # basic config
@@ -21,6 +17,8 @@ if __name__ == '__main__':
     parser.add_argument('--model_id', type=str, required=True, default='test', help='model id')
     parser.add_argument('--model', type=str, required=True, default='Autoformer',
                         help='model name, options: [Autoformer, Transformer, TimesNet]')
+
+    parser.add_argument("--pretrained_path", help="Local model directory or TiRex checkpoint (trusted files only)")
 
     # data loader
     parser.add_argument('--data', type=str, required=True, default='ETTh1', help='dataset type')
@@ -68,6 +66,7 @@ if __name__ == '__main__':
     parser.add_argument('--distil', action='store_false',
                         help='whether to use distilling in encoder, using this argument means not using distilling',
                         default=True)
+    parser.add_argument('--head_dropout', type=float, default=None, help='PatchTST forecast head dropout')
     parser.add_argument('--dropout', type=float, default=0.1, help='dropout')
     parser.add_argument('--embed', type=str, default='timeF',
                         help='time features encoding, options:[timeF, fixed, learned]')
@@ -84,6 +83,9 @@ if __name__ == '__main__':
     parser.add_argument('--seg_len', type=int, default=96,
                         help='the length of segmen-wise iteration of SegRNN')
 
+    parser.add_argument('--etth_protocol', choices=['tslib', 'frets'], default='tslib',
+                        help='ETTh split and scaler: official calendar or FreTS 70/20/10 min-max')
+
     # optimization
     parser.add_argument('--num_workers', type=int, default=10, help='data loader num workers')
     parser.add_argument('--itr', type=int, default=1, help='experiments times')
@@ -93,7 +95,7 @@ if __name__ == '__main__':
     parser.add_argument('--learning_rate', type=float, default=0.0001, help='optimizer learning rate')
     parser.add_argument('--des', type=str, default='test', help='exp description')
     parser.add_argument('--loss', type=str, default='MSE', help='loss function')
-    parser.add_argument('--lradj', type=str, default='type1', help='adjust learning rate')
+    parser.add_argument('--lradj', type=str, default='type1', help='learning rate schedule: constant, segrnn, type1, type2, type3, cosine')
     parser.add_argument('--use_amp', action='store_true', help='use automatic mixed precision training', default=False)
 
     # GPU
@@ -156,6 +158,10 @@ if __name__ == '__main__':
     parser.add_argument('--top_p', type=float, default=0.5, help='Dynamic Routing in MoE')
     parser.add_argument('--pos', type=int, choices=[0, 1], default=1, help='Positional Embedding. Set pos to 0 or 1')
 
+    parser.add_argument('--wp_embed_dropout', type=float, default=0.1, help='WPMixer patch embedding dropout')
+    parser.add_argument('--wp_dfactor', type=int, default=5, help='WPMixer feature expansion')
+    parser.add_argument('--wp_tfactor', type=int, default=5, help='WPMixer temporal expansion')
+
     # DWT
     parser.add_argument('--backbone_model', type=str, default='DLinear',
                         help='model backbone for DWT/CNN branches, e.g., DLinear, TSMixer, Transformer, etc.')
@@ -172,7 +178,16 @@ if __name__ == '__main__':
     # Graph (node graphs from the GUI, see layers/graph_spec.py)
     parser.add_argument('--graph_spec', type=str, default=None, help='Graph: JSON spec written by the GUI server')
 
-    args = parser.parse_args()
+    return parser
+
+
+if __name__ == '__main__':
+    fix_seed = 2021
+    random.seed(fix_seed)
+    torch.manual_seed(fix_seed)
+    np.random.seed(fix_seed)
+
+    args = build_parser().parse_args()
     if args.seed != fix_seed:
         random.seed(args.seed)
         torch.manual_seed(args.seed)

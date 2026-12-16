@@ -63,7 +63,6 @@ class Exp_Anomaly_Detection(Exp_Basic):
     def train(self, setting):
         train_data, train_loader = self._get_data(flag='train')
         vali_data, vali_loader = self._get_data(flag='val')
-        test_data, test_loader = self._get_data(flag='test')
 
         path = os.path.join(self.args.checkpoints, setting)
         if not os.path.exists(path):
@@ -110,10 +109,9 @@ class Exp_Anomaly_Detection(Exp_Basic):
             print("Epoch: {} cost time: {}".format(epoch + 1, time.time() - epoch_time))
             train_loss = np.average(train_loss)
             vali_loss = self.vali(vali_data, vali_loader, criterion)
-            test_loss = self.vali(test_data, test_loader, criterion)
 
-            print("Epoch: {0}, Steps: {1} | Train Loss: {2:.7f} Vali Loss: {3:.7f} Test Loss: {4:.7f}".format(
-                epoch + 1, train_steps, train_loss, vali_loss, test_loss))
+            print("Epoch: {0}, Steps: {1} | Train Loss: {2:.7f} Vali Loss: {3:.7f}".format(
+                epoch + 1, train_steps, train_loss, vali_loss))
             early_stopping(vali_loss, self.model, path)
             if early_stopping.early_stop:
                 print("Early stopping")
@@ -125,6 +123,18 @@ class Exp_Anomaly_Detection(Exp_Basic):
 
         return self.model
 
+    @torch.no_grad()
+    def _energy(self, loader, labels=False):
+        scores, targets = [], []
+        for x, y in loader:
+            x = x.float().to(self.device)
+            out = self.model(x, None, None, None)
+            scores.append((x - out).square().mean(dim=-1).cpu().numpy())
+            if labels:
+                targets.append(y.numpy())
+        truth = np.concatenate(targets).reshape(-1).astype(int) if labels else None
+        return np.concatenate(scores).reshape(-1), truth
+
     def test(self, setting, test=0):
         test_data, test_loader = self._get_data(flag='test')
         train_data, train_loader = self._get_data(flag='train')
@@ -132,56 +142,27 @@ class Exp_Anomaly_Detection(Exp_Basic):
             print('loading model')
             self.model.load_state_dict(torch.load(os.path.join('./checkpoints/' + setting, 'checkpoint.pth')))
 
-        attens_energy = []
-        folder_path = './test_results/' + setting + '/'
-        if not os.path.exists(folder_path):
-            os.makedirs(folder_path)
-
         self.model.eval()
-        self.anomaly_criterion = nn.MSELoss(reduce=False)
+        train_energy, _ = self._energy(train_loader)
+        raw_report = ""
+        if self.args.data == "MSL":
+            _, val_loader = self._get_data(flag="val")
+            val_energy, _ = self._energy(val_loader)
+            val_threshold = np.percentile(val_energy, 100 - self.args.anomaly_ratio)
+        test_energy, gt = self._energy(test_loader, labels=True)
+        if self.args.data == "MSL":
+            raw = test_energy > val_threshold
+            _, _, raw_f1, _ = precision_recall_fscore_support(gt, raw, average="binary", zero_division=0)
+            raw_report = f"Validation threshold: {val_threshold:.8g}, raw F1: {raw_f1:.6f}"
+            print(raw_report)
 
-        # (1) stastic on the train set
-        with torch.no_grad():
-            for i, (batch_x, batch_y) in enumerate(train_loader):
-                batch_x = batch_x.float().to(self.device)
-                # reconstruction
-                outputs = self.model(batch_x, None, None, None)
-                # criterion
-                score = torch.mean(self.anomaly_criterion(batch_x, outputs), dim=-1)
-                score = score.detach().cpu().numpy()
-                attens_energy.append(score)
-
-        attens_energy = np.concatenate(attens_energy, axis=0).reshape(-1)
-        train_energy = np.array(attens_energy)
-
-        # (2) find the threshold
-        attens_energy = []
-        test_labels = []
-        for i, (batch_x, batch_y) in enumerate(test_loader):
-            batch_x = batch_x.float().to(self.device)
-            # reconstruction
-            outputs = self.model(batch_x, None, None, None)
-            # criterion
-            score = torch.mean(self.anomaly_criterion(batch_x, outputs), dim=-1)
-            score = score.detach().cpu().numpy()
-            attens_energy.append(score)
-            test_labels.append(batch_y)
-
-        attens_energy = np.concatenate(attens_energy, axis=0).reshape(-1)
-        test_energy = np.array(attens_energy)
+        # Upstream protocol uses the combined distribution and point adjustment.
         combined_energy = np.concatenate([train_energy, test_energy], axis=0)
         threshold = np.percentile(combined_energy, 100 - self.args.anomaly_ratio)
         print("Threshold :", threshold)
 
         # (3) evaluation on the test set
         pred = (test_energy > threshold).astype(int)
-        test_labels = np.concatenate(test_labels, axis=0).reshape(-1)
-        test_labels = np.array(test_labels)
-        gt = test_labels.astype(int)
-
-        print("pred:   ", pred.shape)
-        print("gt:     ", gt.shape)
-
         # (4) detection adjustment
         gt, pred = adjustment(gt, pred)
 
@@ -198,6 +179,8 @@ class Exp_Anomaly_Detection(Exp_Basic):
 
         f = open("result_anomaly_detection.txt", 'a')
         f.write(setting + "  \n")
+        if raw_report:
+            f.write(raw_report + '\n')
         f.write("Accuracy : {:0.4f}, Precision : {:0.4f}, Recall : {:0.4f}, F-score : {:0.4f} ".format(
             accuracy, precision,
             recall, f_score))

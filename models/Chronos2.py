@@ -1,19 +1,13 @@
 import torch
 from torch import nn
-from layers.Transformer_EncDec import Encoder, EncoderLayer
-from layers.SelfAttention_Family import FullAttention, AttentionLayer
-from layers.Embed import PatchEmbedding
 from chronos import BaseChronosPipeline
 
 
 class Model(nn.Module):
     def __init__(self, configs):
-        """
-        patch_len: int, patch len for patch_embedding
-        stride: int, stride for patch_embedding
-        """
         super().__init__()
-        self.model = BaseChronosPipeline.from_pretrained("amazon/chronos-2", device_map="cuda")
+        source = getattr(configs, "pretrained_path", None) or "amazon/chronos-2"
+        self.model = BaseChronosPipeline.from_pretrained(source, device_map=str(configs.device))
         self.task_name = configs.task_name
         self.seq_len = configs.seq_len
         self.pred_len = configs.pred_len

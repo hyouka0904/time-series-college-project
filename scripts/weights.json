@@ -1,0 +1,66 @@
+{
+  "Chronos": {
+    "repo": "amazon/chronos-bolt-base",
+    "revision": "5d9f166d69f47aef3401367a7b842e78fe97b121",
+    "sha256": {
+      "config.json": "46f7e7e695569f67b06178faa4f236c281392945aa2d1bdf844442e57155530b",
+      "model.safetensors": "31f875483a3215bc6880a0837ea608a13ce55f88ad90538c3cdd0b29aeb60b36"
+    }
+  },
+  "Chronos2": {
+    "repo": "amazon/chronos-2",
+    "revision": "29ec3766d36d6f73f0696f85560a422f50e8498c",
+    "sha256": {
+      "config.json": "ef1143bfdc9c0376d9a056eefca46cb4b1ec3d0ffacd541ff56feb40fb708031",
+      "model.safetensors": "ddcda3c7508bf2528087723e98a20707cc04b7f370ae275a9fd88078ddba4f42"
+    }
+  },
+  "TimesFM": {
+    "repo": "google/timesfm-2.5-200m-pytorch",
+    "revision": "1d952420fba87f3c6dee4f240de0f1a0fbc790e3",
+    "sha256": {
+      "config.json": "cd3315b760d5cc7e278d7afdf41b897031ced888fc6c115bd9b3ac0ea2c47408",
+      "model.safetensors": "2f776efe6245e42b24bc4153ffdf61810140210e4bd3b01fb21f7aa779ab6ce8"
+    }
+  },
+  "TiRex": {
+    "repo": "NX-AI/TiRex",
+    "revision": "43ebaaff068c1390785c387b3e5178df3f4c92ca",
+    "sha256": {
+      "model.ckpt": "b8c3f5a036c63272ce4b91c00187e26922a394cb6cb49d4e16db070ad0422314"
+    }
+  },
+  "Moirai": {
+    "repo": "Salesforce/moirai-2.0-R-small",
+    "revision": "30f43ff08c8494f4943ae1521e9d4e94a0fbb389",
+    "sha256": {
+      "config.json": "6b74b03c8ec199fabc352c0203465958142ca468183da68549652734836f853d",
+      "model.safetensors": "fb5652a3db8ea572606221b7cb1e77bb8962b168e4d4cc752cf31ceb04074669"
+    }
+  },
+  "TimeMoE": {
+    "repo": "Maple728/TimeMoE-50M",
+    "revision": "446753ee48ff3726d0606a81d0092d54acee995e",
+    "sha256": {
+      "config.json": "e8cb5b0866ec0c56eefa016a6e3c667f35c2d92ff077148213d5d054eb00a9f9",
+      "configuration_time_moe.py": "d9b2e91a18fcc79753af7504a93382d43fa87d168318db01eb8431ef8d1b1125",
+      "generation_config.json": "d90f7f1d9ef012f9ec0bd76fdf42e6979d086f157d65910b3b273edfb100e748",
+      "model.safetensors": "0127209833663df6f5ae3cf1c3316f739a8dd1dae27e59036268bbfdb48f91a4",
+      "modeling_time_moe.py": "afd34fc6799799ef7784ae55425da7e58f4dabe49f2873744af201c06ebcfae6",
+      "ts_generation_mixin.py": "b8ed9708bb450dda5443093ce46fa84890ae119823bd897e7f86c4f50dd2814d"
+    }
+  },
+  "Sundial": {
+    "repo": "thuml/sundial-base-128m",
+    "revision": "3212e42564493f520593e5414af4367fc4b49226",
+    "sha256": {
+      "config.json": "173dd40c0a7e08a71b660110fd6334ee85eb9f6ce6f30df0a6cbaea3bb1ff3b4",
+      "configuration_sundial.py": "1a79b4265d7a7feabb1fadc336c2c7580157ededd7cc58655f007213447eb7e4",
+      "flow_loss.py": "fb33d3c3988015124c9f4e05728127d85afee8b416930c0e6d5097e4ced2ecf8",
+      "generation_config.json": "d90f7f1d9ef012f9ec0bd76fdf42e6979d086f157d65910b3b273edfb100e748",
+      "model.safetensors": "414435b508391f92afadd2aaeec418c806776aeccbce12e638d73a139ca5ca78",
+      "modeling_sundial.py": "4a7ce7defa6578d0ae84593587d164afb933cfa6e52aee53f709f236b00b85e4",
+      "ts_generation_mixin.py": "789577dafbd9605d4c1b2d8930ff2861277090b004b6e7ddef6011b79444942e"
+    }
+  }
+}

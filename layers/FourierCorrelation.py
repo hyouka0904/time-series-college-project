@@ -73,11 +73,11 @@ class FourierBlock(nn.Module):
         for wi, i in enumerate(self.index):
             if i >= x_ft.shape[3] or wi >= out_ft.shape[3]:
                 continue
-            out_ft[:, :, :, wi] = self.compl_mul1d("bhi,hio->bho", x_ft[:, :, :, i],
+            out_ft[:, :, :, i] = self.compl_mul1d("bhi,hio->bho", x_ft[:, :, :, i],
                                                    torch.complex(self.weights1, self.weights2)[:, :, :, wi])
         # Return to time domain
         x = torch.fft.irfft(out_ft, n=x.size(-1))
-        return (x, None)
+        return x.permute(0, 3, 1, 2).contiguous(), None
 
 # ########## Fourier Cross Former ####################
 class FourierCrossAttention(nn.Module):
@@ -135,10 +135,13 @@ class FourierCrossAttention(nn.Module):
                 continue
             xq_ft_[:, :, :, i] = xq_ft[:, :, :, j]
         xk_ft_ = torch.zeros(B, H, E, len(self.index_kv), device=xq.device, dtype=torch.cfloat)
+        xv_ft_ = torch.zeros_like(xk_ft_)
+        xv_ft = torch.fft.rfft(xv, dim=-1)
         xk_ft = torch.fft.rfft(xk, dim=-1)
         for i, j in enumerate(self.index_kv):
             if j >= xk_ft.shape[3]:
                 continue
+            xv_ft_[:, :, :, i] = xv_ft[:, :, :, j]
             xk_ft_[:, :, :, i] = xk_ft[:, :, :, j]
 
         # perform attention mechanism on frequency domain
@@ -150,7 +153,7 @@ class FourierCrossAttention(nn.Module):
             xqk_ft = torch.complex(xqk_ft, torch.zeros_like(xqk_ft))
         else:
             raise Exception('{} actiation function is not implemented'.format(self.activation))
-        xqkv_ft = self.compl_mul1d("bhxy,bhey->bhex", xqk_ft, xk_ft_)
+        xqkv_ft = self.compl_mul1d("bhxy,bhey->bhex", xqk_ft, xv_ft_)
         xqkvw = self.compl_mul1d("bhex,heox->bhox", xqkv_ft, torch.complex(self.weights1, self.weights2))
         out_ft = torch.zeros(B, H, E, L // 2 + 1, device=xq.device, dtype=torch.cfloat)
         for i, j in enumerate(self.index_q):
@@ -159,4 +162,4 @@ class FourierCrossAttention(nn.Module):
             out_ft[:, :, :, j] = xqkvw[:, :, :, i]
         # Return to time domain
         out = torch.fft.irfft(out_ft / self.in_channels / self.out_channels, n=xq.size(-1))
-        return (out, None)
+        return out.permute(0, 3, 1, 2).contiguous(), None

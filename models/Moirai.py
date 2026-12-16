@@ -1,31 +1,22 @@
 import numpy as np
 import torch
 from torch import nn
-from layers.Transformer_EncDec import Encoder, EncoderLayer
-from layers.SelfAttention_Family import FullAttention, AttentionLayer
-from layers.Embed import PatchEmbedding
-from uni2ts.eval_util.plot import plot_single
-from uni2ts.model.moirai import MoiraiForecast, MoiraiModule
-from uni2ts.model.moirai_moe import MoiraiMoEForecast, MoiraiMoEModule
 from uni2ts.model.moirai2 import Moirai2Forecast, Moirai2Module
 
 class Model(nn.Module):
     def __init__(self, configs):
-        """
-        patch_len: int, patch len for patch_embedding
-        stride: int, stride for patch_embedding
-        """
         super().__init__()
+        source = getattr(configs, "pretrained_path", None) or "Salesforce/moirai-2.0-R-small"
         self.model = Moirai2Forecast(
             module=Moirai2Module.from_pretrained(
-                f"Salesforce/moirai-2.0-R-small",
+                source,
             ),
             prediction_length=configs.pred_len,
             context_length=configs.seq_len,
             target_dim=1,
             feat_dynamic_real_dim=0,
             past_feat_dynamic_real_dim=0,
-        ).to('cuda')
+        ).to(configs.device)
 
         self.task_name = configs.task_name
         self.seq_len = configs.seq_len

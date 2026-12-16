@@ -42,7 +42,7 @@ class Model(nn.Module):
             decoder_self_att = MultiWaveletTransform(ich=configs.d_model, L=1, base='legendre')
             decoder_cross_att = MultiWaveletCross(in_channels=configs.d_model,
                                                   out_channels=configs.d_model,
-                                                  seq_len_q=self.seq_len // 2 + self.pred_len,
+                                                  seq_len_q=self.label_len + self.pred_len,
                                                   seq_len_kv=self.seq_len,
                                                   modes=self.modes,
                                                   ich=configs.d_model,
@@ -58,12 +58,12 @@ class Model(nn.Module):
             decoder_self_att = FourierBlock(in_channels=configs.d_model,
                                             out_channels=configs.d_model,
                                             n_heads=configs.n_heads,
-                                            seq_len=self.seq_len // 2 + self.pred_len,
+                                            seq_len=self.label_len + self.pred_len,
                                             modes=self.modes,
                                             mode_select_method=self.mode_select)
             decoder_cross_att = FourierCrossAttention(in_channels=configs.d_model,
                                                       out_channels=configs.d_model,
-                                                      seq_len_q=self.seq_len // 2 + self.pred_len,
+                                                      seq_len_q=self.label_len + self.pred_len,
                                                       seq_len_kv=self.seq_len,
                                                       modes=self.modes,
                                                       mode_select_method=self.mode_select,

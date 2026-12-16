@@ -5,7 +5,6 @@ import numpy as np
 from scipy import signal
 from scipy import special as ss
 
-device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
 
 
 def transition(N):
@@ -32,18 +31,18 @@ class HiPPO_LegT(nn.Module):
 
         B = B.squeeze(-1)
 
-        self.register_buffer('A', torch.Tensor(A).to(device))
-        self.register_buffer('B', torch.Tensor(B).to(device))
+        self.register_buffer('A', torch.Tensor(A))
+        self.register_buffer('B', torch.Tensor(B))
         vals = np.arange(0.0, 1.0, dt)
         self.register_buffer('eval_matrix', torch.Tensor(
-            ss.eval_legendre(np.arange(N)[:, None], 1 - 2 * vals).T).to(device))
+            ss.eval_legendre(np.arange(N)[:, None], 1 - 2 * vals).T))
 
     def forward(self, inputs):
         """
         inputs : (length, ...)
         output : (length, ..., N) where N is the order of the HiPPO projection
         """
-        c = torch.zeros(inputs.shape[:-1] + tuple([self.N])).to(device)
+        c = inputs.new_zeros((*inputs.shape[:-1], self.N))
         cs = []
         for f in inputs.permute([-1, 0, 1]):
             f = f.unsqueeze(-1)

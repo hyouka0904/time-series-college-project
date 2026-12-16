@@ -12,10 +12,6 @@ class Model(nn.Module):
     def __init__(self, configs):
         super(Model, self).__init__()
         self.task_name = configs.task_name
-        if self.task_name == 'classification' or self.task_name == 'anomaly_detection' or self.task_name == 'imputation':
-            self.pred_len = configs.seq_len
-        else:
-            self.pred_len = configs.pred_len
         self.embed_size = 128  # embed_size
         self.hidden_size = 256  # hidden_size
         self.pred_len = configs.pred_len
@@ -73,22 +69,9 @@ class Model(nn.Module):
     # dimension: FFT along the dimension, r: the real part of weights, i: the imaginary part of weights
     # rb: the real part of bias, ib: the imaginary part of bias
     def FreMLP(self, B, nd, dimension, x, r, i, rb, ib):
-        o1_real = torch.zeros([B, nd, dimension // 2 + 1, self.embed_size],
-                              device=x.device)
-        o1_imag = torch.zeros([B, nd, dimension // 2 + 1, self.embed_size],
-                              device=x.device)
-
-        o1_real = F.relu(
-            torch.einsum('bijd,dd->bijd', x.real, r) - \
-            torch.einsum('bijd,dd->bijd', x.imag, i) + \
-            rb
-        )
-
-        o1_imag = F.relu(
-            torch.einsum('bijd,dd->bijd', x.imag, r) + \
-            torch.einsum('bijd,dd->bijd', x.real, i) + \
-            ib
-        )
+        # Complex dense projection over embeddings, including off-diagonal weights.
+        o1_real = F.relu(x.real @ r - x.imag @ i + rb)
+        o1_imag = F.relu(x.imag @ r + x.real @ i + ib)
 
         y = torch.stack([o1_real, o1_imag], dim=-1)
         y = F.softshrink(y, lambd=self.sparsity_threshold)
@@ -102,7 +85,7 @@ class Model(nn.Module):
         x = self.tokenEmb(x_enc)
         bias = x
         # [B, N, T, D]
-        if self.channel_independence == '0':
+        if int(self.channel_independence) == 0:
             x = self.MLP_channel(x, B, N, T)
         # [B, N, T, D]
         x = self.MLP_temporal(x, B, N, T)
