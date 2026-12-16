@@ -1,4 +1,4 @@
-"""Download only the benchmark files used by the local score table. Verify before replacing."""
+"""Download the benchmark files used by the score table and the DWT/CNN matrix. Verify before replacing."""
 import argparse
 import hashlib
 import json
