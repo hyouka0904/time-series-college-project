@@ -4,6 +4,8 @@ Run the DWT vs CNN experiment matrix: dataset x pred_len x backbone x variant x 
 
 Variants
   base        the backbone alone (TSLib default)
+  plain       DWT wrapper with --dwt_no_decomp 1 --mr_norm 0: one branch, no norm, no transform.
+              Differs from base only in that time marks are not passed (isolates that confound)
   norm        DWT wrapper with --dwt_no_decomp 1: instance norm + one branch, no transform
               (separates "the wrapper's normalisation" from "the wavelet")
   dwt         instance norm + db2 one-level DWT + two branches
@@ -40,6 +42,7 @@ DATASETS = {
 BACKBONES = ['DLinear', 'TSMixer', 'Transformer', 'Autoformer', 'iTransformer']
 VARIANTS = {
     'base':       None,
+    'plain':      ['--model', 'DWT', '--dwt_no_decomp', '1', '--mr_norm', '0'],
     'norm':       ['--model', 'DWT', '--dwt_no_decomp', '1'],
     'dwt':        ['--model', 'DWT'],
     'dwt_nonorm': ['--model', 'DWT', '--mr_norm', '0'],
@@ -54,7 +57,7 @@ PRESETS = {
     'p1': dict(datasets=['ETTm1', 'ETTm2'], backbones=BACKBONES,
                variants=['base', 'norm', 'dwt', 'cnn'], seeds=[2021, 2022, 2023]),
     'p1_ablation': dict(datasets=['ETTh1', 'ETTh2', 'Exchange', 'Weather', 'ILI'], backbones=BACKBONES,
-                        variants=['dwt_nonorm', 'cnn_rand'], seeds=[2021, 2022, 2023]),
+                        variants=['plain', 'dwt_nonorm', 'cnn_rand'], seeds=[2021, 2022, 2023]),
 }
 
 

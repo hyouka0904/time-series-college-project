@@ -93,6 +93,9 @@ class Exp_Long_Term_Forecast(Exp_Basic):
         if self.args.use_amp:
             scaler = torch.cuda.amp.GradScaler()
 
+        epoch_times = []
+        if self.device.type == 'cuda':
+            torch.cuda.reset_peak_memory_stats(self.device)
         for epoch in range(self.args.train_epochs):
             iter_count = 0
             train_loss = []
@@ -146,7 +149,8 @@ class Exp_Long_Term_Forecast(Exp_Basic):
                     loss.backward()
                     model_optim.step()
 
-            print("Epoch: {} cost time: {}".format(epoch + 1, time.time() - epoch_time))
+            epoch_times.append(time.time() - epoch_time)
+            print("Epoch: {} cost time: {}".format(epoch + 1, epoch_times[-1]))
             train_loss = np.average(train_loss)
             vali_loss = self.vali(vali_data, vali_loader, criterion)
             test_loss = self.vali(test_data, test_loader, criterion)
@@ -160,10 +164,19 @@ class Exp_Long_Term_Forecast(Exp_Basic):
 
             adjust_learning_rate(model_optim, epoch + 1, self.args)
 
+        self._write_cost(setting, epoch_times)
         best_model_path = path + '/' + 'checkpoint.pth'
         self.model.load_state_dict(torch.load(best_model_path))
 
         return self.model
+
+    def _write_cost(self, setting, epoch_times):
+        # One line per run: trainable parameters, mean seconds per training epoch, epochs run, peak GPU memory.
+        params = sum(p.numel() for p in self.model.parameters() if p.requires_grad)
+        peak = torch.cuda.max_memory_allocated(self.device) / 2 ** 20 if self.device.type == 'cuda' else 0.0
+        with open('cost_long_term_forecast.txt', 'a') as f:
+            f.write('{} params:{} epoch_s:{:.3f} epochs:{} peak_mem_mb:{:.1f}\n'.format(
+                setting, params, float(np.mean(epoch_times)) if epoch_times else 0.0, len(epoch_times), peak))
 
     def test(self, setting, test=0):
         test_data, test_loader = self._get_data(flag='test')

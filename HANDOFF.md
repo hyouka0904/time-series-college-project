@@ -26,12 +26,14 @@
 | T2 | 資料集 | 下載 TSLib 資料到 `./dataset/`，確認存在：`ETT-small/ETTh1.csv ETTh2.csv ETTm1.csv ETTm2.csv`、`exchange_rate/exchange_rate.csv`、`weather/weather.csv`、`illness/national_illness.csv` | ⬜ |
 | T3 | 計時 | `python scripts/dwt_vs_cnn/run_matrix.py --datasets ETTh1 --pred_lens 96 --seeds 2021` → 20 個 run，記下每個 backbone × 變體的耗時，估算 T4 總時數並寫在下方 | ⬜ |
 | T4 | **P0 主實驗**（1200 runs） | `python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --keep_going` | ⬜ |
+| T5a | 頻率特性 | `python scripts/dwt_vs_cnn/spectral_stats.py`（需要 T2 的資料） | ⬜ |
 | T5 | 彙整 P0 | `python scripts/dwt_vs_cnn/collect_results.py`，把 `results_dwt_vs_cnn/summary.md` 的內容貼到下方「最新結果」 | ⬜ |
 | T6 | P1：ETTm1/ETTm2 | `python scripts/dwt_vs_cnn/run_matrix.py --preset p1 --keep_going` | ⬜ |
-| T7 | P1 消融：無 norm 的 DWT、隨機初始化 CNN | `python scripts/dwt_vs_cnn/run_matrix.py --preset p1_ablation --keep_going` | ⬜ |
+| T7 | P1 消融：plain（只去掉時間特徵）、無 norm 的 DWT、隨機初始化 CNN | `python scripts/dwt_vs_cnn/run_matrix.py --preset p1_ablation --keep_going` | ⬜ |
 | T8 | 再彙整、commit 結果 | 重跑 T5；commit `results_dwt_vs_cnn/` 與 `result_long_term_forecast.txt`（不要 commit `checkpoints/`） | ⬜ |
 
 規則：
+- 每個 run 的參數量、每 epoch 秒數、GPU 峰值記憶體會寫進 `cost_long_term_forecast.txt`；T8 時一起 commit。
 - 某個 run 失敗（OOM 等）時用 `--keep_going` 繼續，最後把失敗清單貼到下方。Transformer/Autoformer 在 pred_len 720 OOM 時，該 backbone 全部變體改用 `--batch_size 16` 重跑**同一組**，並在下方註明（同一比較內超參數必須一致）。
 - 不要改超參數預設值（batch 32、epoch 10、patience 3、lr 1e-4、seq_len 96 / ILI 36）。如需改，所有變體一起改並記錄。
 - `run_matrix.py` 會略過 `result_long_term_forecast.txt` 裡已有的 run，可以隨時中斷再續跑。
@@ -40,7 +42,6 @@
 ## 待決事項
 
 - 報告寫 batch 128 / patience 5，但舊腳本實際用 TSLib 預設 batch 32 / patience 3。本矩陣沿用舊腳本的實際值；若要對齊報告，需使用者決定。
-- 尚未記錄參數量與訓練時間（報告結論提到「更少運算時間」，需要這個數據才能下結論）。
 - Docker：`Dockerfile` 的 `PYTHONPATH=/workspace/Time-Series-Library` 與實際路徑 `/workspace` 不符（目前不影響，因為從 repo 根目錄執行）。
 
 ## 計時結果（T3 填寫）

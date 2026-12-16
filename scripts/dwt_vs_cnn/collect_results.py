@@ -4,18 +4,43 @@ Turn result_long_term_forecast.txt (written by run_matrix.py runs) into tables.
 
   python scripts/dwt_vs_cnn/collect_results.py [--result_file result_long_term_forecast.txt] [--out results_dwt_vs_cnn]
 
-Writes <out>/runs.csv (one row per run), <out>/summary.csv (mean/std over seeds) and
-<out>/summary.md (MSE mean±std per dataset x backbone x variant, change vs base, win counts).
+Writes <out>/runs.csv (one row per run, with cost columns when cost_long_term_forecast.txt exists),
+<out>/summary.csv (mean/std over seeds) and <out>/summary.md (MSE per dataset x backbone x variant,
+change vs base, paired win counts with a Wilcoxon signed-rank p-value, and a cost table).
+If <out>/spectral.csv exists (spectral_stats.py), the summary also correlates the DWT gain over
+`norm` with each dataset's high-frequency energy share.
 """
 import argparse
 import os
 import re
 
 import pandas as pd
+from scipy.stats import spearmanr, wilcoxon
 
 ID_RE = re.compile(r'^long_term_forecast_(?P<dataset>[A-Za-z0-9]+)_(?P<seq_len>\d+)_(?P<pred_len>\d+)_'
-                   r'(?P<backbone>[A-Za-z]+)_(?P<variant>dwt_nonorm|cnn_rand|base|norm|dwt|cnn)_s(?P<seed>\d+)_')
+                   r'(?P<backbone>[A-Za-z]+)_(?P<variant>dwt_nonorm|cnn_rand|plain|base|norm|dwt|cnn)_s(?P<seed>\d+)_')
 METRIC_RE = re.compile(r'mse:(?P<mse>[-\d.eE]+), mae:(?P<mae>[-\d.eE]+)')
+COST_RE = re.compile(r'params:(?P<params>\d+) epoch_s:(?P<epoch_s>[\d.]+) epochs:(?P<epochs>\d+) '
+                     r'peak_mem_mb:(?P<peak_mem_mb>[\d.]+)')
+
+KEY = ['dataset', 'pred_len', 'backbone', 'variant', 'seed']
+
+
+def parse_cost(path):
+    rows = []
+    if not os.path.exists(path):
+        return pd.DataFrame()
+    with open(path, encoding='utf-8', errors='ignore') as f:
+        for line in f:
+            m, c = ID_RE.match(line.strip()), COST_RE.search(line)
+            if m and c:
+                rows.append({**m.groupdict(), **{k: float(v) for k, v in c.groupdict().items()}})
+    df = pd.DataFrame(rows)
+    if df.empty:
+        return df
+    for col in ('seq_len', 'pred_len', 'seed'):
+        df[col] = df[col].astype(int)
+    return df.drop_duplicates(KEY, keep='last').drop(columns='seq_len')
 
 
 def parse(path):
@@ -43,12 +68,16 @@ def parse(path):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--result_file', default='result_long_term_forecast.txt')
+    p.add_argument('--cost_file', default='cost_long_term_forecast.txt')
     p.add_argument('--out', default='results_dwt_vs_cnn')
     a = p.parse_args()
     df = parse(a.result_file)
     if df.empty:
         raise SystemExit('no matrix runs found in ' + a.result_file)
     os.makedirs(a.out, exist_ok=True)
+    cost = parse_cost(a.cost_file)
+    if not cost.empty:
+        df = df.merge(cost, on=KEY, how='left')
     df.to_csv(os.path.join(a.out, 'runs.csv'), index=False)
 
     keys = ['dataset', 'backbone', 'variant', 'pred_len']
@@ -67,13 +96,31 @@ def main():
 
     # paired wins per (dataset, backbone, pred_len, seed) against base and against norm
     piv = df.pivot_table(index=['dataset', 'backbone', 'pred_len', 'seed'], columns='variant', values='mse')
-    lines += ['## Wins (lower MSE, paired runs)', '']
+    lines += ['## Wins (lower MSE, paired runs; Wilcoxon signed-rank, two-sided)', '']
     for ref in ('base', 'norm'):
         for v in [c for c in piv.columns if c not in ('base', ref)]:
             if ref in piv:
                 pair = piv[[ref, v]].dropna()
                 if len(pair):
-                    lines.append(f'- {v} vs {ref}: {(pair[v] < pair[ref]).sum()}/{len(pair)}')
+                    d = pair[v] - pair[ref]
+                    pv = wilcoxon(d).pvalue if len(pair) >= 6 and (d != 0).any() else float('nan')
+                    lines.append(f'- {v} vs {ref}: {(d < 0).sum()}/{len(pair)} wins, '
+                                 f'median change {(pair[v] / pair[ref] - 1).median():+.1%}, p={pv:.3g}')
+
+    if 'params' in df:
+        c = df.groupby(['backbone', 'variant'])[['params', 'epoch_s', 'peak_mem_mb']].median()
+        lines += ['', '## Cost (median over runs)', '', c.to_markdown(floatfmt='.1f'), '']
+
+    spec_path = os.path.join(a.out, 'spectral.csv')
+    if os.path.exists(spec_path) and {'dwt', 'norm'} <= set(avg['variant']):
+        spec = pd.read_csv(spec_path).groupby('dataset')['detail_energy_share'].mean()
+        g = avg.pivot_table(index=['dataset', 'backbone'], columns='variant', values='mse')
+        gain = (1 - g['dwt'] / g['norm']).groupby('dataset').mean().rename('dwt_gain_over_norm')
+        t = pd.concat([spec, gain], axis=1).dropna()
+        if len(t) >= 3:
+            rho, pv = spearmanr(t['detail_energy_share'], t['dwt_gain_over_norm'])
+            lines += ['## Gain vs high-frequency share', '', t.to_markdown(floatfmt='.3f'), '',
+                      f'Spearman rho={rho:.2f}, p={pv:.3g} (n={len(t)} datasets)', '']
     with open(os.path.join(a.out, 'summary.md'), 'w', encoding='utf-8') as f:
         f.write('\n'.join(lines) + '\n')
     print('\n'.join(lines))

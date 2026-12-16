@@ -130,6 +130,7 @@ TSLib 原生把這兩者當成不同的 task（`--task_name long_term_forecast` 
 | 變體 | 指令參數 | 用途 |
 |---|---|---|
 | `base` | `--model <backbone>` | 原始 backbone |
+| `plain` | `--model DWT --dwt_no_decomp 1 --mr_norm 0 --backbone_model <b>` | 不正規化、不轉換、不傳時間特徵（分離「時間特徵」的影響） |
 | `norm` | `--model DWT --dwt_no_decomp 1 --backbone_model <b>` | 只有 instance norm、不做轉換（分離 norm 與小波的貢獻） |
 | `dwt` | `--model DWT --backbone_model <b>` | db2 單層 DWT + 兩分支 |
 | `dwt_nonorm` | `--model DWT --mr_norm 0 --backbone_model <b>` | DWT 但不做 instance norm |
@@ -143,7 +144,9 @@ TSLib 原生把這兩者當成不同的 task（`--task_name long_term_forecast` 
 python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --dry_run
 # 執行（已完成的 run 會自動略過，可中斷後續跑）
 python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --keep_going
-# 彙整成表格：results_dwt_vs_cnn/{runs.csv, summary.csv, summary.md}
+# 各資料集的頻率特性（細節頻段能量占比等）：results_dwt_vs_cnn/spectral.csv
+python scripts/dwt_vs_cnn/spectral_stats.py
+# 彙整成表格（含 Wilcoxon 檢定、參數量／每 epoch 秒數、增益與高頻占比的相關）
 python scripts/dwt_vs_cnn/collect_results.py
 ```
 
