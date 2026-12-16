@@ -12,6 +12,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from artifacts import prune
+
 ROOT = Path(__file__).resolve().parents[1]
 LOGS = ROOT / 'results/paper_checks'
 ETT = '--root_path ./dataset/ETT-small/ --features M --enc_in 7 --dec_in 7 --c_out 7'
@@ -87,6 +89,8 @@ def run(names, all_cases):
                                   env={**os.environ, 'OMP_NUM_THREADS': '2'})
         if proc.returncode:
             failed.append(name)
+        else:
+            prune(cmd)  # checkpoint and pred/true are not needed once the score is in the log
     return failed
 
 

@@ -26,6 +26,8 @@ import itertools
 import os
 import subprocess
 import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+from artifacts import prune  # noqa: E402
 
 DATASETS = {
     #           root, file, --data, channels, seq_len, label_len, pred_lens
@@ -103,6 +105,8 @@ def main():
     p.add_argument('--dry_run', action='store_true')
     p.add_argument('--keep_going', action='store_true', help='continue after a failed run')
     p.add_argument('--result_file', default='result_long_term_forecast.txt')
+    p.add_argument('--keep_artifacts', action='store_true',
+                   help='keep checkpoints/ and pred/true.npy of finished runs (deleted by default to save disk)')
     a = p.parse_args()
     if a.preset:
         for k, v in PRESETS[a.preset].items():
@@ -125,6 +129,8 @@ def main():
             print('  ' + ' '.join(cmd))
             continue
         r = subprocess.run(cmd)
+        if r.returncode == 0 and not a.keep_artifacts:
+            prune(cmd)
         if r.returncode:
             failed.append(model_id)
             if not a.keep_going:
