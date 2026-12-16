@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>時序實驗節點編輯器</title>
+<meta name="description" content="Node editor and experiment scheduler for the DWT / CNN time-series study (gui/server.py).">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Sofia+Sans+Condensed:wght@700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#120d0b);--ink:light-dark(#111111,#f3ede9);--mute:light-dark(#6b6b6b,#a89d97);
+--line:light-dark(#d9d9d9,#3a302b);--panel:light-dark(#f6f6f5,#1b1512);--node:light-dark(#ffffff,#211a16);
+--acc:#ff4a1c;--acc2:light-dark(#111111,#f3ede9);--grid:light-dark(#ececec,#241c18);
+--c-data:#2f6fdf;--c-pre:#ff4a1c;--c-bb:#8a5cf0;--c-rec:#e0a400;--c-run:#1a9a6b;--c-out:#777;--c-tool:#0f8fa8}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Instrument Sans",system-ui,sans-serif;display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+button{background:var(--node);border:1px solid var(--line);border-radius:6px;padding:8px 12px;min-height:40px;cursor:pointer}
+button:hover{border-color:var(--ink)}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line)}
+h1{font:800 28px/1.05 "Sofia Sans Condensed",sans-serif;margin:0 12px 0 0}
+header .sp{flex:1}
+header select{min-height:40px;border:1px solid var(--line);border-radius:6px;background:var(--node);padding:0 8px;font-size:16px}
+.note{font-size:13px;color:var(--mute)}
+main{overflow:hidden;display:grid;grid-template-columns:190px minmax(0,1fr) 270px;min-height:0}
+#pal{border-right:1px solid var(--line);overflow:auto;padding:12px;background:var(--panel)}
+#pal h3{font-size:13px;color:var(--mute);margin:14px 0 6px;font-weight:600}
+#pal h3:first-child{margin-top:0}
+.chip{display:flex;align-items:center;gap:8px;padding:8px 10px;margin-bottom:6px;background:var(--node);border:1px solid var(--line);border-radius:6px;cursor:grab;user-select:none;font-size:14px;min-height:40px}
+.chip i,.nh i{width:10px;height:10px;border-radius:2px;flex:none}
+#cv{position:relative;overflow:hidden;background:var(--bg);background-image:radial-gradient(var(--grid) 1.2px,transparent 1.2px);background-size:22px 22px;touch-action:none;cursor:default}
+#world{position:absolute;left:0;top:0;width:1px;height:1px}
+#wires{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+#wires path{fill:none;stroke:var(--ink);stroke-width:2;opacity:.55}
+#wires path.bad{stroke:var(--acc);stroke-dasharray:6 5;opacity:1}
+#wires path.tmp{stroke:var(--acc);opacity:1}
+.node{position:absolute;width:204px;background:var(--node);border:1.5px solid var(--line);border-radius:8px;box-shadow:0 2px 0 rgba(0,0,0,.06);user-select:none}
+.node.sel{border-color:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 25%,transparent)}
+.node.err{border-style:dashed;border-color:var(--acc)}
+.nh{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--line);font-weight:600;font-size:14px;cursor:move}
+.nb{padding:6px 0;font-size:13px}
+.nb .sum{padding:0 10px 4px;color:var(--mute)}
+.pr{display:flex;justify-content:space-between;gap:6px;position:relative;padding:2px 0}
+.pt{display:flex;align-items:center;gap:6px;padding:0 10px}
+.pt.o{margin-left:auto;flex-direction:row-reverse}
+.dot{width:14px;height:14px;border-radius:50%;border:2px solid var(--ink);background:var(--node);cursor:crosshair;flex:none;margin-left:-17px}
+.pt.o .dot{margin-left:0;margin-right:-17px}
+.pt.o .dot{background:var(--ink)}
+.dot:hover{border-color:var(--acc);background:var(--acc)}
+#insp{border-left:1px solid var(--line);overflow:auto;padding:14px;background:var(--panel)}
+#insp h2{font:800 22px/1.1 "Sofia Sans Condensed",sans-serif;margin:0 0 4px}
+#insp label{display:block;font-size:13px;color:var(--mute);margin:12px 0 4px}
+#insp input,#insp select{width:100%;min-height:40px;font-size:16px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--node)}
+#insp .row{display:flex;gap:6px;flex-wrap:wrap}
+#insp .row label{display:flex;align-items:center;gap:6px;margin:0;color:var(--ink);font-size:14px;min-height:36px}
+#insp .row input{width:auto;min-height:0}
+.issues{margin-top:16px;font-size:13px}
+.issues li{margin-bottom:4px}
+.issues .e{color:var(--acc)}
+#dock{border-top:1px solid var(--line);height:min(300px,38vh);display:grid;grid-template-rows:auto minmax(0,1fr)}
+#tabs{display:flex;gap:2px;padding:0 12px;border-bottom:1px solid var(--line);overflow-x:auto}
+#tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:8px 12px;flex:none}
+#tabs button[aria-selected=true]{border-bottom-color:var(--acc);font-weight:600}
+.pane{overflow:auto;padding:12px 16px;display:none}
+.pane.on{display:block}
+pre{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-x:auto;white-space:pre}
+.cmdhead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.big{font:800 34px/1 "Sofia Sans Condensed",sans-serif}
+.q{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) 70px;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden}.bar b{display:block;height:100%;background:var(--acc)}
+.hm{border-collapse:collapse;font-size:13px}
+.hm th,.hm td{padding:6px 10px;text-align:right;border:1px solid var(--line)}
+.hm th{font-weight:600;background:var(--panel)}
+.hm td{font-variant-numeric:tabular-nums}
+.flex{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+.ctl{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px;font-size:14px}
+.ctl select,.ctl input[type=range]{min-height:36px}
+svg.plot{width:100%;display:block}
+svg.plot text{font-size:12px;fill:var(--mute)}
+#zm{position:absolute;right:12px;bottom:12px;display:flex;gap:4px;align-items:center;background:var(--node);border:1px solid var(--line);border-radius:8px;padding:4px}
+#zm button{min-height:36px;min-width:36px;padding:4px 10px}#zm span{font-size:13px;width:44px;text-align:center}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:6px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.on{opacity:1}
+.pl{display:flex;flex-direction:column;line-height:1.25}
+.pt.o .pl{align-items:flex-end}
+.shp{font:11px/1.3 ui-monospace,Menlo,Consolas,monospace;color:var(--mute);font-style:normal;white-space:nowrap}
+.shp.want{font-style:italic}
+.shp.bad{color:var(--acc);font-weight:600}
+.dot.ok{border-color:#1a9a6b;background:#1a9a6b;box-shadow:0 0 0 4px color-mix(in srgb,#1a9a6b 30%,transparent)}
+.dot.no{opacity:.25}
+.shapes{margin-top:14px;font-size:13px}
+.shapes div{display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid var(--line)}
+.shapes code,#pop code{font:12px ui-monospace,Menlo,Consolas,monospace}
+.shapes code.bad{color:var(--acc);font-weight:600}
+.fixb{min-height:32px;padding:2px 8px;font-size:13px;margin-top:4px;border-color:var(--acc);color:var(--acc)}
+#pop{position:fixed;z-index:20;background:var(--node);border:1.5px solid var(--acc);border-radius:8px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.18);width:min(340px,92vw);font-size:14px;display:none}
+#pop.on{display:block}
+#pop p{margin:6px 0}
+#pop button{display:block;width:100%;text-align:left;margin-top:6px}
+body.dockbig #dock{height:66vh}
+.sbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.sgrid{display:grid;grid-template-columns:minmax(240px,330px) minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:760px){.sgrid{grid-template-columns:1fr}}
+.job{border:1.5px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:8px;background:var(--node);cursor:pointer}
+.job.sel{border-color:var(--acc)}
+.job.over{box-shadow:0 -3px 0 var(--acc)}
+.jh{display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:14px;margin-bottom:6px}
+.st{font-size:12px;padding:1px 8px;border-radius:10px;border:1px solid var(--line);white-space:nowrap}
+.st.run{background:var(--acc);border-color:var(--acc);color:#fff}
+.st.done{background:#1a9a6b;border-color:#1a9a6b;color:#fff}
+.st.pause{border-style:dashed}
+.st.fail{border-color:var(--acc);color:var(--acc)}
+.scroll{overflow-x:auto}
+#logbox{max-height:240px;overflow:auto;white-space:pre-wrap}
+.jf{display:flex;gap:4px;align-items:center;margin-top:6px;font-size:13px}
+.jf button{min-height:32px;padding:2px 9px;font-size:13px}
+.jf button:disabled{opacity:.35;cursor:default}
+.bar.mini{display:inline-block;width:60px;vertical-align:middle}
+.runbox{border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-bottom:10px}
+.rt{border-collapse:collapse;width:100%;font-size:13px}
+.rt th,.rt td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left;font-variant-numeric:tabular-nums}
+.rt tr.click{cursor:pointer}.rt tr.click:hover td{background:var(--panel)}
+.rt tr.on td{background:color-mix(in srgb,var(--acc) 12%,transparent)}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+html,body{height:100dvh}
+.mob,header .br{display:none}
+body.dockmin #dock{height:auto}body.dockmin .pane.on{display:none}
+@media(max-width:860px){main{grid-template-columns:150px minmax(0,1fr)}#insp{display:none}
+ #insp.show{display:block;position:fixed;left:0;right:0;bottom:0;max-height:72dvh;z-index:15;border:1px solid var(--line);border-radius:12px 12px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.18)}
+ .mob{display:inline-flex;align-items:center}header>.note{display:none}#insp .close{float:right;margin:0 0 8px 8px}}
+@media(max-width:560px){
+ header{padding:8px 10px;gap:6px}h1{font-size:20px;flex:1 1 auto;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#run{order:1}header .br{display:block;order:2;flex-basis:100%;height:0}#preset{order:3;flex:1 1 120px;font-size:16px}#undo,#del,#inspBtn{order:4}header .sp,header>.note,.long{display:none}
+ header button{padding:6px 10px}
+ main{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}#pal{display:flex;gap:6px;overflow-x:auto;padding:8px;border-right:0;border-bottom:1px solid var(--line)}#pal h3{display:none}.chip{flex:none;margin:0}
+ #dock{height:38dvh}body.dockbig #dock{height:68dvh}
+ #zm{right:8px;bottom:8px}#zm span{display:none}
+ .pane{padding:10px 12px}.big{font-size:28px}
+}
+@media(pointer:coarse){.dot{position:relative}.dot::after{content:'';position:absolute;inset:-14px;border-radius:50%}button{min-height:44px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>時序實驗節點編輯器</h1>
+  <select id="preset" aria-label="範本">
+    <option value="dwt">範本：DWT 雙分支</option>
+    <option value="cnn">範本：CNN 雙分支</option>
+    <option value="norm">範本：只有 Norm（消融）</option>
+    <option value="base">範本：Baseline</option>
+    <option value="moe">範本：每頻段不同 backbone</option>
+    <option value="mis">範例：形狀不符（練習修正）</option>
+  </select>
+  <button id="undo" title="Ctrl+Z">復原</button>
+  <button id="del" title="Delete">刪除<span class="long">節點</span></button>
+  <button id="inspBtn" class="mob" aria-controls="insp">屬性</button>
+  <span class="sp"></span>
+  <span class="note" id="mode"></span>
+  <button id="run" class="pri">加入排程</button>
+  <span class="br"></span>
+</header>
+<main>
+  <aside id="pal" aria-label="元件"></aside>
+  <section id="cv" aria-label="畫布"><div id="world"><svg id="wires"></svg></div><div id="zm"><button id="zo" aria-label="縮小">−</button><span id="zl">100%</span><button id="zi" aria-label="放大">+</button><button id="zf">全部<span class="long">顯示</span></button></div></section>
+  <aside id="insp" aria-label="屬性"></aside>
+</main>
+<section id="dock">
+  <nav id="tabs" role="tablist"></nav>
+  <div class="pane" id="p-cmd"></div>
+  <div class="pane" id="p-sched"></div>
+  <div class="pane" id="p-res"></div>
+  <div class="pane" id="p-wav"></div>
+  <div class="pane" id="p-fc"></div>
+</section>
+<div id="pop" role="dialog" aria-label="形狀不符"></div>
+<div id="toast" role="status"></div>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// ---------- shapes ----------
+const DS={ETTh1:7,ETTh2:7,ETTm1:7,ETTm2:7,Exchange:8,Weather:21,ILI:7};   // replaced from /api/meta when live
+const PL={ILI:[24,36,48,60]},SEQ={ILI:36};const plOf=d=>PL[d]||[96,192,336,720];
+const BB=['DLinear','TSMixer','Transformer','Autoformer','iTransformer'];
+const WK={haar:2,db2:4,db4:8,sym4:8};                      // filter length per wavelet
+const dwtLen=(n,k)=>Math.floor((n+k-1)/2),idwtLen=(m,k)=>2*m-k+2,cnnLen=n=>Math.ceil(n/2);  // pytorch_wavelets (symmetric) / stride-2 conv
+const shp=(ax,ch=[])=>({k:'t',ax,ch});                     // ax: [[name,size|null]...]; ch: how T was derived from the input scale
+const btc=(t,c,ch=[])=>shp([['B',null],['T',t],['C',c]],ch);
+const RES={k:'r'};
+const fmt=s=>!s?'—':s.k==='r'?'結果':'['+s.ax.map(([a,v])=>v==null?a:`${a}=${v}`).join(', ')+']';
+const isTC=s=>s?.k==='t'&&s.ax.length===3&&s.ax[1][0]==='T'&&s.ax[2][0]==='C';
+const get=(s,a)=>s.ax.find(x=>x[0]===a)?.[1];
+const NEED_TC='[B, T, C]';
+function tc(I,p,e){const s=I[p];if(!s)return null;if(!isTC(s)){e[p]=`需要 ${NEED_TC}，收到 ${fmt(s)}`;return null}return s}
+const lenOf=(ch,P)=>ch.reduce((v,op)=>op.op==='dwt'?dwtLen(v,op.k):op.op==='cnn'?cnnLen(v):v,P);
+const pass=(n,I)=>{const e={},s=tc(I,'x',e);return{o:s?{x:s}:{},e,need:{x:NEED_TC}}};
+
+// ---------- component catalogue ----------
+const T={
+ dataset:{cat:'資料',c:'--c-data',name:'資料集',ins:[],outs:[['x','序列']],
+   p:{data:{t:'sel',o:()=>Object.keys(DS),v:'ETTh1',l:'資料集'},seq_len:{t:'num',v:96,l:'輸入長度 seq_len'},
+      pred:{t:'multi',o:p=>plOf(p.data),v:[96,192,336,720],l:'預測長度 pred_len'},features:{t:'sel',o:['M','MS'],v:'M',l:'features'}},
+   sum:p=>`${p.data} · ${DS[p.data]} 通道 · L=${p.seq_len}`,
+   io:n=>({o:{x:btc(+n.p.seq_len,DS[n.p.data])},e:{}})},
+ norm:{cat:'前處理',c:'--c-pre',name:'Instance Norm',ins:[['x','輸入']],outs:[['x','正規化']],p:{},sum:()=>'每樣本每通道 mean/std',io:pass},
+ dwt:{cat:'前處理',c:'--c-pre',name:'DWT 分解',ins:[['x','輸入']],outs:[['a','近似 cA'],['d','細節 cD']],
+   p:{wavelet:{t:'sel',o:Object.keys(WK),v:'db2',l:'wavelet'},level:{t:'sel',o:[1],v:1,l:'level（多層分解尚未支援）'}},sum:p=>`${p.wavelet} · level ${p.level}`,
+   doc:'子頻段長度 ⌊(T+k−1)/2⌋，k 是濾波器長度（db2 = 4），所以 96 會變 49 而不是 48。',
+   io(n,I){const e={},s=tc(I,'x',e),k=WK[n.p.wavelet],o={};if(s){const b=btc(dwtLen(get(s,'T'),k),get(s,'C'),[...s.ch,{op:'dwt',k}]);o.a=b;o.d=b}return{o,e,need:{x:NEED_TC}}}},
+ cnn:{cat:'前處理',c:'--c-pre',name:'CNN 濾波器組',ins:[['x','輸入']],outs:[['a','低頻 lo'],['d','高頻 hi']],
+   p:{kernel:{t:'num',v:4,l:'kernel（偶數）'},init:{t:'sel',o:['db2','random'],v:'db2',l:'初始化'},freeze:{t:'sel',o:['否','是'],v:'否',l:'凍結濾波器'}},sum:p=>`k=${p.kernel} · init ${p.init}`,
+   doc:'stride 2 的 Conv1d，子頻段長度 ⌈T/2⌉。',
+   io(n,I){const e={},s=tc(I,'x',e),o={};if(+n.p.kernel%2)e._='kernel 必須是偶數';if(s){const b=btc(cnnLen(get(s,'T')),get(s,'C'),[...s.ch,{op:'cnn'}]);o.a=b;o.d=b}return{o,e,need:{x:NEED_TC}}}},
+ backbone:{cat:'Backbone',c:'--c-bb',name:'Backbone',ins:[['x','輸入']],outs:[['x','預測']],
+   p:{model:{t:'sel',o:BB,v:'DLinear',l:'模型'},d_model:{t:'num',v:512,l:'d_model'},e_layers:{t:'num',v:2,l:'e_layers'},
+      out:{t:'txt',v:'auto',l:'輸出長度（auto = 依輸入尺度對應 pred_len）'}},sum:p=>`${p.model} · d=${p.d_model}`,
+   doc:'吃 [B, T, C]，T 可以是任意長度。auto：輸入是原始尺度就預測 P；是子頻段就預測同一個分解下 P 對應的長度。',
+   io(n,I,X){const e={},s=tc(I,'x',e),o={};if(s){const t=String(n.p.out).trim()==='auto'?lenOf(s.ch,X.P):+n.p.out;
+     if(!(t>0))e._='輸出長度要是 auto 或正整數';else o.x=btc(t,get(s,'C'),s.ch)}return{o,e,need:{x:NEED_TC}}}},
+ idwt:{cat:'重建',c:'--c-rec',name:'IDWT 重建',ins:[['a','cA'],['d','cD']],outs:[['x','序列']],p:{},sum:()=>'跟隨上游 DWT 的 wavelet',
+   doc:'cA、cD 長度要相同，輸出長度 2m−k+2。',io:(n,I)=>recon(I,'dwt')},
+ icnn:{cat:'重建',c:'--c-rec',name:'CNN 合成',ins:[['a','lo'],['d','hi']],outs:[['x','序列']],p:{},sum:()=>'ConvTranspose1d × 2',
+   doc:'lo、hi 長度要相同，輸出長度 2m。',io:(n,I)=>recon(I,'cnn')},
+ denorm:{cat:'重建',c:'--c-rec',name:'反正規化',ins:[['x','輸入']],outs:[['x','輸出']],p:{},sum:()=>'還原 mean/std',io:pass},
+ transpose:{cat:'形狀工具',c:'--c-tool',name:'轉置 T↔C',ins:[['x','輸入']],outs:[['x','輸出']],p:{},sum:()=>'交換時間與通道軸',
+   doc:'[B, T, C] ↔ [B, C, T]。不改變數值，只換軸的順序。',
+   io(n,I){const e={},s=I.x,o={};if(s){if(s.k!=='t'||s.ax.length!==3)e.x=`需要 3 維張量，收到 ${fmt(s)}`;else o.x=shp([s.ax[0],s.ax[2],s.ax[1]],s.ch)}return{o,e,need:{x:'[B, T, C] 或 [B, C, T]'}}}},
+ crop:{cat:'形狀工具',c:'--c-tool',name:'時間裁切',ins:[['x','輸入']],outs:[['x','輸出']],p:{n:{t:'num',v:96,l:'保留最後 N 步'}},sum:p=>`保留最後 ${p.n} 步`,
+   doc:'只保留最後 N 個時間步，不可學、沒有參數。N 不能大於輸入長度。',
+   io(n,I){const e={},s=tc(I,'x',e),o={},N=+n.p.n;if(s){if(!(N>=1)||N>get(s,'T'))e.x=`N=${n.p.n} 超過輸入長度 T=${get(s,'T')}`;else o.x=btc(N,get(s,'C'))}return{o,e,need:{x:NEED_TC}}}},
+ tproj:{cat:'形狀工具',c:'--c-tool',name:'時間線性投影',ins:[['x','輸入']],outs:[['x','輸出']],p:{n:{t:'num',v:96,l:'輸出長度 N'}},sum:p=>`Linear(T → ${p.n})`,
+   doc:'沿時間軸的 nn.Linear(T, N)，可學。任何長度都能轉，代價是多 T×N 個參數，而且它本身就是一個小模型，會影響比較的公平性。',
+   io(n,I){const e={},s=tc(I,'x',e),o={},N=+n.p.n;if(!(N>=1))e._='N 要是正整數';else if(s)o.x=btc(N,get(s,'C'));return{o,e,need:{x:NEED_TC}}}},
+ chsel:{cat:'形狀工具',c:'--c-tool',name:'通道選擇',ins:[['x','輸入']],outs:[['x','輸出']],p:{idx:{t:'num',v:-1,l:'通道索引（-1 = 目標欄位 OT）'}},sum:p=>`取第 ${p.idx} 通道`,
+   doc:'[B, T, C] → [B, T, 1]。MS 任務只評估目標欄位時用。',
+   io(n,I){const e={},s=tc(I,'x',e),o={},i=+n.p.idx;if(s){const C=get(s,'C');if(!Number.isInteger(i)||i>=C||i<-C)e._=`索引 ${n.p.idx} 超出 0…${C-1}`;else o.x=btc(get(s,'T'),1,s.ch)}return{o,e,need:{x:NEED_TC}}}},
+ patch:{cat:'形狀工具',c:'--c-tool',name:'Patch 切塊',ins:[['x','輸入']],outs:[['x','patches']],p:{len:{t:'num',v:16,l:'patch 長度 Lp'},stride:{t:'num',v:8,l:'stride S'}},
+   sum:p=>`Lp=${p.len} · S=${p.stride}`,doc:'PatchTST 的切法：尾端補 S 步再 unfold。[B, T, C] → [B, C, N, Lp]，N = ⌊(T−Lp)/S⌋ + 2。後面要接「攤平投影頭」才回得到序列。',
+   io(n,I){const e={},s=tc(I,'x',e),o={},L=+n.p.len,St=+n.p.stride;if(!(L>=1&&St>=1))e._='Lp、S 要是正整數';else if(s){const t=get(s,'T');
+     if(L>t)e.x=`patch 長度 ${L} 大於輸入長度 T=${t}`;else o.x=shp([['B',null],['C',get(s,'C')],['N',Math.floor((t-L)/St)+2],['Lp',L]],s.ch)}return{o,e,need:{x:NEED_TC}}}},
+ flathead:{cat:'形狀工具',c:'--c-tool',name:'攤平投影頭',ins:[['x','patches']],outs:[['x','序列']],p:{h:{t:'txt',v:'auto',l:'輸出長度 H（auto = 對應 pred_len）'}},sum:p=>`N×Lp → H=${p.h}`,
+   doc:'把每個通道的 N×Lp 攤平後 Linear 到 H，回到 [B, H, C]。',
+   io(n,I,X){const e={},s=I.x,o={};if(s){if(s.k!=='t'||s.ax.map(a=>a[0]).join()!=='B,C,N,Lp')e.x=`需要 [B, C, N, Lp]（Patch 切塊的輸出），收到 ${fmt(s)}`;
+     else{const H=String(n.p.h).trim()==='auto'?lenOf(s.ch,X.P):+n.p.h;if(!(H>0))e._='H 要是 auto 或正整數';else o.x=btc(H,get(s,'C'),s.ch)}}return{o,e,need:{x:'[B, C, N, Lp]'}}}},
+ trainer:{cat:'訓練',c:'--c-run',name:'訓練 / 評估',ins:[['x','預測']],outs:[['r','結果']],
+   p:{epochs:{t:'num',v:10,l:'epochs'},bs:{t:'num',v:32,l:'batch size'},lr:{t:'num',v:0.0001,l:'learning rate'},patience:{t:'num',v:3,l:'patience'},seeds:{t:'txt',v:'2021 2022 2023',l:'seeds（空白分隔）'}},
+   sum:p=>`${p.epochs} ep · bs ${p.bs} · ${String(p.seeds).trim().split(/\s+/).length} seeds`,
+   io(n,I,X){const e={},s=I.x;if(s){const ok=isTC(s)&&get(s,'T')===X.P&&(get(s,'C')===X.C||(X.ms&&get(s,'C')===1));
+     if(!ok)e.x=`需要 [B, T=${X.P}, C=${X.C}]${X.ms?' 或 C=1':''}，收到 ${fmt(s)}`}return{o:{r:RES},e,need:{x:`[B, T=${X.P}, C=${X.C}]`}}}},
+ results:{cat:'輸出',c:'--c-out',name:'結果比較',ins:[['r','結果']],outs:[],p:{},sum:()=>'MSE/MAE 熱圖',tab:'res',io:(n,I)=>resIn(I)},
+ forecast:{cat:'輸出',c:'--c-out',name:'預測檢視',ins:[['r','結果']],outs:[],p:{},sum:()=>'pred vs true',tab:'fc',io:(n,I)=>resIn(I)},
+ wavview:{cat:'輸出',c:'--c-out',name:'小波視覺化',ins:[['x','序列']],outs:[],p:{},sum:()=>'cA / cD / 誤差',tab:'wav',io:(n,I)=>{const e={};tc(I,'x',e);return{o:{},e,need:{x:NEED_TC}}}},
+};
+function resIn(I){const e={};if(I.r&&I.r.k!=='r')e.r=`需要訓練結果，收到張量 ${fmt(I.r)}`;return{o:{},e,need:{r:'結果'}}}
+function recon(I,op){const e={},a=tc(I,'a',e),d=tc(I,'d',e),o={},top=a?.ch.at(-1),nm=op==='dwt'?'DWT 分解':'CNN 濾波器組';
+  if(a&&top?.op!==op)e.a=`這條訊號不是來自${nm}，沒辦法重建`;
+  if(a&&d&&!e.a){if(get(a,'T')!==get(d,'T'))e.d=`兩個輸入長度要相同：上 T=${get(a,'T')}，下 T=${get(d,'T')}`;else if(get(a,'C')!==get(d,'C'))e.d=`兩個輸入通道數不同（${get(a,'C')} vs ${get(d,'C')}）`}
+  if(a&&!e.a&&!e.d){const m=get(a,'T');o.x=btc(op==='dwt'?idwtLen(m,top.k):2*m,get(a,'C'),a.ch.slice(0,-1))}
+  return{o,e,need:{a:NEED_TC,d:'與上一個輸入同形狀'}}}
+const TOOLS=Object.keys(T).filter(k=>T[k].cat==='形狀工具');
+
+// ---------- state ----------
+let S={nodes:[],edges:[],sel:null,pan:{x:20,y:10},z:1},hist=[],seq=1;
+const snap=()=>{hist.push(JSON.stringify({nodes:S.nodes,edges:S.edges}));if(hist.length>60)hist.shift()};
+const defaults=type=>{const p={};for(const[k,d]of Object.entries(T[type].p))p[k]=Array.isArray(d.v)?[...d.v]:d.v;return p};
+const mk=(type,x,y,over={})=>{const n={id:'n'+(seq++),type,x,y,p:Object.assign(defaults(type),over)};S.nodes.push(n);return n};
+const link=(a,ap,b,bp)=>S.edges.push({a:a.id,ap,b:b.id,bp});
+
+// build a template graph and return it as JSON, leaving S untouched
+function build(k){
+  const keep=[S.nodes,S.edges];S.nodes=[];S.edges=[];
+  const X=i=>10+i*240,d=mk('dataset',X(0),150,k==='mis'?{seq_len:336}:{}),w=mk('wavview',X(1),380);let last;
+  link(d,'x',w,'x');
+  if(k==='base'){const b=mk('backbone',X(1),150);link(d,'x',b,'x');last=b}
+  else if(k==='norm'){const n=mk('norm',X(1),150),b=mk('backbone',X(2),150),dn=mk('denorm',X(3),150);link(d,'x',n,'x');link(n,'x',b,'x');link(b,'x',dn,'x');last=dn}
+  else{const n=mk('norm',X(1),150),s=mk(k==='cnn'?'cnn':'dwt',X(2),150),b1=mk('backbone',X(3),20),rc=mk(k==='cnn'?'icnn':'idwt',X(4),150),dn=mk('denorm',X(5),150);
+    link(d,'x',n,'x');link(n,'x',s,'x');link(s,'a',b1,'x');
+    if(k==='mis')link(s,'d',rc,'d');else{const b2=mk('backbone',X(3),280,k==='moe'?{model:'TSMixer'}:{});link(s,'d',b2,'x');link(b2,'x',rc,'d')}
+    link(b1,'x',rc,'a');link(rc,'x',dn,'x');last=dn}
+  const col=(Math.max(...S.nodes.map(n=>n.x))-10)/240+1,tr=mk('trainer',X(col),150),r=mk('results',X(col+1),60),f=mk('forecast',X(col+1),260);
+  link(last,'x',tr,'x');
+  link(tr,'r',r,'r');link(tr,'r',f,'r');
+  const g=JSON.stringify({nodes:S.nodes,edges:S.edges});[S.nodes,S.edges]=keep;return g;
+}
+function loadGraph(g){const o=JSON.parse(g);S.nodes=o.nodes;S.edges=o.edges;seq=Math.max(seq,...S.nodes.map(n=>+n.id.slice(1)+1))}
+function preset(k){
+  loadGraph(build(k));
+  const want=k==='mis'?'idwt':k==='cnn'?'cnn':k==='base'||k==='norm'?'backbone':'dwt';
+  S.sel=S.nodes.find(n=>n.type===want)?.id||null;render();fit();
+}
+
+// ---------- palette ----------
+{const cats={};for(const[k,t]of Object.entries(T))(cats[t.cat]=cats[t.cat]||[]).push(k);
+ $('#pal').innerHTML=Object.entries(cats).map(([c,ks])=>`<h3>${c}</h3>`+ks.map(k=>`<div class="chip" draggable="true" data-t="${k}" tabindex="0"><i style="background:var(${T[k].c})"></i>${T[k].name}</div>`).join('')).join('');}
+
+// ---------- shape inference ----------
+const byId=id=>S.nodes.find(n=>n.id===id);
+function ctx(){const d=S.nodes.find(n=>n.type==='dataset');if(!d)return{L:96,P:96,C:7,ms:false};
+  return{L:+d.p.seq_len,P:+(d.p.pred[0]??96),C:DS[d.p.data],ms:d.p.features==='MS'}}
+function infer(edges=S.edges){
+  const X=ctx(),out={},err={},need={},I={};
+  for(let it=0;it<=S.nodes.length;it++){let changed=false;
+    for(const n of S.nodes){const ins={};for(const e of edges)if(e.b===n.id)ins[e.bp]=out[e.a]?.[e.ap];
+      const r=T[n.type].io(n,ins,X);if(JSON.stringify(out[n.id])!==JSON.stringify(r.o)){out[n.id]=r.o;changed=true}
+      err[n.id]=r.e;need[n.id]=r.need||{};I[n.id]=ins}
+    if(!changed)break}
+  return{out,err,need,I,X};
+}
+const tryEdge=ed=>infer(S.edges.filter(x=>!(x.b===ed.b&&x.bp===ed.bp)).concat([ed])).err[ed.b]?.[ed.bp]||null;
+// would inserting the tool chain `specs` between ed.a and ed.b be legal?
+function testInsert(ed,specs){
+  const tmp=specs.map((sp,i)=>({id:'tmp'+i,type:sp.t,x:0,y:0,p:Object.assign(defaults(sp.t),sp.p||{})}));
+  const old=S.nodes;S.nodes=old.concat(tmp);
+  const chain=[[ed.a,ed.ap],...tmp.map(t=>[t.id,T[t.type].outs[0][0]])],add=[];
+  tmp.forEach((t,i)=>add.push({a:chain[i][0],ap:chain[i][1],b:t.id,bp:T[t.type].ins[0][0]}));
+  add.push({a:chain.at(-1)[0],ap:chain.at(-1)[1],b:ed.b,bp:ed.bp});
+  const r=infer(S.edges.filter(x=>!(x.b===ed.b&&x.bp===ed.bp)).concat(add));S.nodes=old;
+  const ok=!r.err[ed.b]?.[ed.bp]&&tmp.every(t=>!Object.keys(r.err[t.id]).length)&&r.out[tmp.at(-1).id]?.x;
+  return ok?r.out[tmp.at(-1).id].x:null;
+}
+function fixes(ed){
+  const sh=infer(),Ts=new Set([sh.X.P,sh.X.L]);
+  for(const o of Object.values(sh.out))for(const s of Object.values(o))if(s?.k==='t'&&get(s,'T'))Ts.add(get(s,'T'));
+  const C=[[{t:'transpose'}],[{t:'chsel'}],...[...Ts].map(n=>[{t:'crop',p:{n}}]),...[...Ts].map(n=>[{t:'tproj',p:{n}}]),
+    [{t:'patch'},{t:'flathead'}],...[...Ts].map(h=>[{t:'patch'},{t:'flathead',p:{h}}])];
+  const res=[],seen=new Set();
+  for(const c of C){const key=c.map(x=>x.t).join('+');if(seen.has(key))continue;const s=testInsert(ed,c);if(s){seen.add(key);res.push({c,s})}}
+  return res;
+}
+const descChain=c=>c.map(({t,p})=>T[t].name+(p?.n?` N=${p.n}`:p?.h?` H=${p.h}`:'')).join(' → ');
+
+// ---------- graph analysis ----------
+const inE=(n,p)=>S.edges.filter(e=>e.b===n.id&&(!p||e.bp===p));
+const portName=(n,p)=>T[n.type].ins.find(x=>x[0]===p)?.[1]||p;
+function upstream(n,seen=new Set()){if(seen.has(n.id))return seen;seen.add(n.id);for(const e of inE(n))upstream(byId(e.a),seen);return seen}
+function analyse(){
+  const sh=infer(),issues=[],bad=new Set(),badN=new Set();
+  for(const n of S.nodes)for(const[p]of T[n.type].ins)if(!inE(n,p).length){issues.push(['e',`${T[n.type].name}：輸入「${portName(n,p)}」沒有接線`]);badN.add(n.id)}
+  for(const n of S.nodes)for(const[p,m]of Object.entries(sh.err[n.id]||{})){
+    issues.push(['e',`${T[n.type].name}${p==='_'?'':'「'+portName(n,p)+'」'}：${m}`,p==='_'?null:n.id+'|'+p]);badN.add(n.id);
+    for(const e of S.edges)if(e.b===n.id&&e.bp===p)bad.add(e)}
+  const tr=S.nodes.find(n=>n.type==='trainer');let cfg=null;
+  if(!tr)issues.push(['e','缺少「訓練 / 評估」節點']);
+  else{
+    const up=[...upstream(tr)].map(byId),has=t=>up.some(n=>n.type===t),bbs=up.filter(n=>n.type==='backbone');
+    const ds=up.find(n=>n.type==='dataset');
+    if(!ds)issues.push(['e','訓練節點上游沒有資料集']);
+    if(!bbs.length)issues.push(['e','訓練節點上游沒有 backbone']);
+    if(has('norm')!==has('denorm')){issues.push(['e','Instance Norm 與反正規化要成對']);up.filter(n=>n.type==='norm'||n.type==='denorm').forEach(n=>badN.add(n.id))}
+    const models=[...new Set(bbs.map(b=>b.p.model))];
+    const variant=has('dwt')?(has('norm')?'dwt':'dwt_nonorm'):has('cnn')?(up.find(n=>n.type==='cnn').p.init==='random'?'cnn_rand':'cnn'):has('norm')?'norm':'base';
+    if(models.length>1)issues.push(['w',`各頻段使用不同 backbone（${models.join(' / ')}）：目前程式碼尚未支援，需要新功能`]);
+    if(variant==='base'&&bbs.length>1)issues.push(['e','Baseline 只能有一個 backbone']);
+    const tools=up.filter(n=>TOOLS.includes(n.type));
+    if(tools.length)issues.push(['w',`圖中有形狀工具（${[...new Set(tools.map(n=>T[n.type].name))].join('、')}）：run.py 還沒有對應參數，產生的指令會忽略它們，需要新功能`]);
+    if(ds)cfg={ds:ds.p,tr:tr.p,variant,models,dwt:up.find(n=>n.type==='dwt')?.p,cnn:up.find(n=>n.type==='cnn')?.p,bb:bbs[0]?.p,tools:tools.length};
+  }
+  return {issues,bad,badN,cfg,sh};
+}
+
+// ---------- render ----------
+const world=$('#world'),svg=$('#wires'),cv=$('#cv');
+function render(){
+  const A=analyse(),sh=A.sh;
+  place();
+  world.querySelectorAll('.node').forEach(e=>e.remove());
+  for(const n of S.nodes){
+    const t=T[n.type],el=document.createElement('div'),I=sh.I[n.id]||{},O=sh.out[n.id]||{},E=sh.err[n.id]||{},N=sh.need[n.id]||{};
+    el.className='node'+(S.sel===n.id?' sel':'')+(A.badN.has(n.id)?' err':'');el.dataset.id=n.id;el.style.left=n.x+'px';el.style.top=n.y+'px';
+    let pr='';  // one row per port so input and output shapes never collide
+    for(const[a,b]of[...t.ins.map(x=>[x,null]),...t.outs.map(x=>[null,x])]){
+      const ia=a&&(I[a[0]]?fmt(I[a[0]]):'需要 '+(N[a[0]]||'?'));
+      pr+=`<div class="pr">${a?`<span class="pt i"><span class="dot" data-io="i" data-p="${a[0]}"></span><span class="pl">${a[1]}<em class="shp${E[a[0]]?' bad':''}${I[a[0]]?'':' want'}">${esc(ia)}</em></span></span>`:'<span></span>'}${b?`<span class="pt o"><span class="dot" data-io="o" data-p="${b[0]}"></span><span class="pl">${b[1]}<em class="shp">${esc(fmt(O[b[0]]))}</em></span></span>`:''}</div>`}
+    el.innerHTML=`<div class="nh"><i style="background:var(${t.c})"></i>${t.name}</div><div class="nb"><div class="sum">${esc(t.sum(n.p))}</div>${pr}</div>`;
+    world.appendChild(el);
+  }
+  drawWires(A.bad);inspector(A);cmdPane(A);
+}
+function portXY(id,io,p){const el=world.querySelector(`.node[data-id="${id}"] .dot[data-io="${io}"][data-p="${p}"]`);if(!el)return null;
+  const r=el.getBoundingClientRect(),w=world.getBoundingClientRect();return[(r.left-w.left+r.width/2)/S.z,(r.top-w.top+r.height/2)/S.z]}
+const curve=(a,b)=>{const dx=Math.max(40,Math.abs(b[0]-a[0])/2);return`M${a[0]},${a[1]} C${a[0]+dx},${a[1]} ${b[0]-dx},${b[1]} ${b[0]},${b[1]}`};
+function drawWires(bad=new Set(),tmp){
+  let h='';for(const e of S.edges){const a=portXY(e.a,'o',e.ap),b=portXY(e.b,'i',e.bp);if(a&&b)h+=`<path class="${bad.has(e)?'bad':''}" d="${curve(a,b)}"/>`}
+  if(tmp)h+=`<path class="tmp" d="${curve(tmp[0],tmp[1])}"/>`;svg.innerHTML=h;
+}
+
+// ---------- inspector ----------
+function inspector(A){
+  const n=byId(S.sel),box=$('#insp'),sh=A.sh;let h='';
+  if(!n)h='<h2>未選取</h2><p class="note">點一個節點來編輯參數。從左側拖元件到畫布；從輸出點拖到輸入點連線，形狀相同才接得上；點線段可刪除。</p>';
+  else{const t=T[n.type],I=sh.I[n.id]||{},O=sh.out[n.id]||{},E=sh.err[n.id]||{},N=sh.need[n.id]||{};
+    h=`<h2>${t.name}</h2><p class="note">${esc(t.sum(n.p))}</p>`;
+    for(const[k,d]of Object.entries(t.p)){const v=n.p[k],id=`f-${k}`;
+      const opts=typeof d.o==='function'?d.o(n.p):d.o;
+      if(d.t==='sel')h+=`<label for="${id}">${d.l}</label><select id="${id}" data-k="${k}">${opts.map(o=>`<option ${o==v?'selected':''}>${o}</option>`).join('')}</select>`;
+      else if(d.t==='multi')h+=`<label>${d.l}</label><div class="row">${opts.map(o=>`<label><input type="checkbox" data-k="${k}" value="${o}" ${v.includes(o)?'checked':''}>${o}</label>`).join('')}</div>`;
+      else h+=`<label for="${id}">${d.l}</label><input id="${id}" data-k="${k}" ${d.t==='num'?'type="number" step="any"':''} value="${esc(v)}">`}
+    h+=`<div class="shapes"><strong>形狀</strong>`+t.ins.map(([p,l])=>`<div>入 ${l}<code class="${E[p]?'bad':''}">${esc(I[p]?fmt(I[p]):'未接，需要 '+(N[p]||'?'))}</code></div>`).join('')
+      +t.outs.map(([p,l])=>`<div>出 ${l}<code>${esc(fmt(O[p]))}</code></div>`).join('')+`<p class="note">B 是 batch。P = 第一個勾選的 pred_len（${sh.X.P}）；其他預測長度在排程時各自檢查。</p></div>`;
+    if(t.doc)h+=`<p class="note">${esc(t.doc)}</p>`;
+    if(t.tab)h+=`<p><button data-open="${t.tab}">打開「${t.name}」面板</button></p>`}
+  h+=`<div class="issues"><strong>檢查</strong><ul>${A.issues.length?A.issues.map(([k,m,fx])=>`<li class="${k}">${k==='e'?'錯誤：':'注意：'}${esc(m)}${fx&&S.edges.some(e=>e.b+'|'+e.bp===fx)?` <button class="fixb" data-fix="${fx}">建議轉換</button>`:''}</li>`).join(''):'<li>圖形完整，形狀都對得上</li>'}</ul></div>`;
+  box.innerHTML='<button class="close mob" data-close>關閉</button>'+h;
+}
+$('#insp').addEventListener('change',e=>{const k=e.target.dataset.k,n=byId(S.sel);if(!k||!n)return;snap();const d=T[n.type].p[k];
+  if(d.t==='multi')n.p[k]=[...$('#insp').querySelectorAll(`input[data-k="${k}"]:checked`)].map(i=>+i.value);
+  else n.p[k]=d.t==='num'?+e.target.value:e.target.value;
+  if(n.type==='dataset'&&k==='data'){n.p.pred=[...plOf(n.p.data)];n.p.seq_len=SEQ[n.p.data]||96}
+  render()});
+$('#insp').addEventListener('click',e=>{if(e.target.dataset.close!=null)return $('#insp').classList.remove('show');const o=e.target.dataset.open;if(o)tab(o);
+  const fx=e.target.dataset.fix;if(fx){const ed=S.edges.find(x=>x.b+'|'+x.bp===fx),r=e.target.getBoundingClientRect();
+    if(ed)suggest({a:ed.a,ap:ed.ap,b:ed.b,bp:ed.bp},analyse().sh.err[ed.b][ed.bp],r.left-200,r.bottom+6,ed)}});
+
+// ---------- shape-mismatch popover ----------
+const pop=$('#pop');
+function suggest(ed,msg,x,y,old){
+  const fx=fixes(ed);
+  pop.innerHTML=`<strong>形狀不符，不能直接接</strong><p class="note">${esc(msg)}</p>`+
+    (fx.length?`<p class="note">可以插入下面的工具（已試過，插入後形狀合法）：</p>`+fx.slice(0,5).map((f,i)=>`<button data-i="${i}">插入 ${esc(descChain(f.c))}<br><code>→ ${esc(fmt(f.s))}</code></button>`).join('')
+      :'<p>沒有合法的轉換工具能把這個輸出變成需要的形狀，請改接其他埠。</p>')+`<button data-x>取消</button>`;
+  pop.classList.add('on');
+  const w=pop.offsetWidth,h=pop.offsetHeight;pop.style.left=Math.max(8,Math.min(innerWidth-w-8,x))+'px';pop.style.top=Math.max(8,Math.min(innerHeight-h-8,y))+'px';
+  pop.onclick=e=>{const b=e.target.closest('button');if(!b)return;pop.classList.remove('on');if(b.dataset.i==null)return;
+    const c=fx[+b.dataset.i].c;snap();if(old)S.edges=S.edges.filter(x=>x!==old);S.edges=S.edges.filter(x=>!(x.b===ed.b&&x.bp===ed.bp));
+    const A=byId(ed.a),B=byId(ed.b),ids=[];
+    c.forEach((sp,i)=>{const f=(i+1)/(c.length+1);ids.push(mk(sp.t,Math.round(A.x+(B.x-A.x)*f),Math.round((A.y+B.y)/2+70),sp.p||{}))});
+    let prev=[ed.a,ed.ap];for(const n of ids){S.edges.push({a:prev[0],ap:prev[1],b:n.id,bp:T[n.type].ins[0][0]});prev=[n.id,T[n.type].outs[0][0]]}
+    S.edges.push({a:prev[0],ap:prev[1],b:ed.b,bp:ed.bp});S.sel=ids[0].id;render();toast('已插入：'+descChain(c))};
+}
+document.addEventListener('pointerdown',e=>{if(pop.classList.contains('on')&&!e.target.closest('#pop,.fixb'))pop.classList.remove('on')},true);
+
+// ---------- command generation ----------
+function cmdPane(A){
+  const p=$('#p-cmd');const c=A.cfg;
+  if(!c||A.issues.some(i=>i[0]==='e')){p.innerHTML=`<p>圖形還有錯誤，修好後這裡會出現 run.py 指令。</p><ul>${A.issues.filter(i=>i[0]==='e').map(i=>`<li>${esc(i[1])}</li>`).join('')}</ul>`;return}
+  const seeds=String(c.tr.seeds).trim().split(/\s+/),ch=DS[c.ds.data],ll=Math.floor(c.ds.seq_len/2);
+  const model=c.variant==='base'?`--model ${c.models[0]}`:c.variant.startsWith('cnn')?`--model CNN --backbone_model ${c.models[0]}`:`--model DWT --backbone_model ${c.models[0]}`;
+  let extra='';
+  if(c.dwt&&(c.dwt.wavelet!=='db2'||c.dwt.level!=1))extra+=` --wavelet ${c.dwt.wavelet} --dwt_level ${c.dwt.level}`;
+  if(c.variant==='norm')extra+=' --dwt_no_decomp 1';if(c.variant==='dwt_nonorm')extra+=' --mr_norm 0';
+  if(c.cnn)extra+=` --cnn_kernel ${c.cnn.kernel} --cnn_init ${c.cnn.init}${c.cnn.freeze==='是'?' --cnn_freeze 1':''}`;
+  const pl=c.ds.pred[0]??96,s=seeds[0];
+  const one=`python -u run.py --task_name long_term_forecast --is_training 1 \\
+  --data ${c.ds.data} --features ${c.ds.features} --seq_len ${c.ds.seq_len} --label_len ${ll} --pred_len ${pl} \\
+  --enc_in ${ch} --dec_in ${ch} --c_out ${c.ds.features==='MS'?1:ch} --d_model ${c.bb.d_model} --e_layers ${c.bb.e_layers} \\
+  ${model}${extra} \\
+  --train_epochs ${c.tr.epochs} --batch_size ${c.tr.bs} --learning_rate ${c.tr.lr} --patience ${c.tr.patience} --seed ${s} \\
+  --model_id ${c.ds.data}_${c.ds.seq_len}_${pl}_${c.models[0]}_${c.variant}_s${s} --itr 1`;
+  const n=c.ds.pred.length*seeds.length;
+  const warn=[c.models.length>1?'各頻段不同 backbone 尚未實作：以下指令只用第一個 backbone。':'',c.tools?'形狀工具節點還沒有 run.py 參數：以下指令沒有包含它們。':''].filter(Boolean).map(w=>`<p class="note" style="color:var(--acc)">${w}</p>`).join('');
+  p.innerHTML=`<div class="cmdhead"><span class="big">${n}</span><span>個 run（${c.ds.pred.length} 個預測長度 × ${seeds.length} 個 seed）· 變體 <strong>${c.variant}</strong></span><span class="sp" style="flex:1"></span><button id="copy">複製指令</button></div>${warn}
+  ${LIVE?'<p class="note" id="pvnote">向後端確認指令中…</p>':''}<pre id="cmd">${esc(one)}</pre><p class="note">等價的批次指令（只在 d_model、e_layers、wavelet 等都是預設值時等價）：</p><pre>${esc(`python scripts/dwt_vs_cnn/run_matrix.py --datasets ${c.ds.data} --backbones ${c.models[0]} --variants ${c.variant} --pred_lens ${c.ds.pred.join(' ')} --seeds ${seeds.join(' ')}`)}</pre>`;
+  $('#copy').onclick=()=>navigator.clipboard?.writeText($('#cmd').textContent).then(()=>toast('已複製'),()=>toast('瀏覽器不允許複製'));
+  if(LIVE)preview(c);
+}
+
+// ---------- interaction ----------
+let drag=null;
+const pt=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left-S.pan.x)/S.z,(e.clientY-r.top-S.pan.y)/S.z]};
+function place(){world.style.transform=`translate(${S.pan.x}px,${S.pan.y}px) scale(${S.z})`;$('#zl').textContent=Math.round(S.z*100)+'%'}
+function zoom(f,cx,cy){const r=cv.getBoundingClientRect();cx??=r.width/2;cy??=r.height/2;const z=Math.min(1.6,Math.max(.2,S.z*f));S.uv=true;
+  S.pan.x=cx-(cx-S.pan.x)*z/S.z;S.pan.y=cy-(cy-S.pan.y)*z/S.z;S.z=z;place()}
+function fit(){if(!S.nodes.length)return;const r=cv.getBoundingClientRect(),x0=Math.min(...S.nodes.map(n=>n.x)),y0=Math.min(...S.nodes.map(n=>n.y)),
+  x1=Math.max(...S.nodes.map(n=>n.x+204)),y1=Math.max(...S.nodes.map(n=>n.y+140));S.uv=false;S.z=Math.min(1.2,Math.max(.2,Math.min((r.width-40)/(x1-x0),(r.height-40)/(y1-y0))));
+  S.pan.x=(r.width-(x1-x0)*S.z)/2-x0*S.z;S.pan.y=(r.height-(y1-y0)*S.z)/2-y0*S.z;place();drawWires(analyse().bad)}
+function markTargets(from){world.querySelectorAll('.dot[data-io="i"]').forEach(el=>{const id=el.closest('.node').dataset.id,p=el.dataset.p;
+  el.classList.add(id!==from[0]&&!tryEdge({a:from[0],ap:from[1],b:id,bp:p})?'ok':'no')})}
+cv.addEventListener('wheel',e=>{e.preventDefault();const r=cv.getBoundingClientRect();zoom(e.deltaY<0?1.1:1/1.1,e.clientX-r.left,e.clientY-r.top)},{passive:false});
+cv.addEventListener('pointerdown',e=>{if(e.target.closest('#zm'))return;
+  const dot=e.target.closest('.dot'),nd=e.target.closest('.node');
+  if(dot){const id=dot.closest('.node').dataset.id,io=dot.dataset.io,p=dot.dataset.p;
+    if(io==='i'){const ex=S.edges.find(x=>x.b===id&&x.bp===p);if(!ex)return;snap();S.edges=S.edges.filter(x=>x!==ex);drag={k:'wire',from:[ex.a,ex.ap],orig:ex}}
+    else drag={k:'wire',from:[id,p]};
+    markTargets(drag.from);cap(e);return}
+  if(nd){const n=byId(nd.dataset.id);S.sel=n.id;snap();drag={k:'node',n,o:[pt(e)[0]-n.x,pt(e)[1]-n.y],moved:false};render();cap(e);return}
+  drag={k:'pan',s:[e.clientX-S.pan.x,e.clientY-S.pan.y],moved:false};cap(e);
+});
+cv.addEventListener('pointermove',e=>{if(!drag)return;
+  if(drag.k==='node'){const[x,y]=pt(e);drag.n.x=Math.round(x-drag.o[0]);drag.n.y=Math.round(y-drag.o[1]);drag.moved=true;
+    const el=world.querySelector(`.node[data-id="${drag.n.id}"]`);el.style.left=drag.n.x+'px';el.style.top=drag.n.y+'px';drawWires(analyse().bad)}
+  else if(drag.k==='pan'){S.pan={x:e.clientX-drag.s[0],y:e.clientY-drag.s[1]};drag.moved=S.uv=true;place()}
+  else{const a=portXY(drag.from[0],'o',drag.from[1]);drawWires(analyse().bad,[a,pt(e)])}
+});
+cv.addEventListener('pointerup',e=>{if(!drag)return;const d=drag;drag=null;
+  if(d.k==='wire'){const el=document.elementFromPoint(e.clientX,e.clientY)?.closest('.dot[data-io="i"]');
+    const restore=()=>{if(d.orig){S.edges.push(d.orig);hist.pop()}};
+    if(el){const id=el.closest('.node').dataset.id,p=el.dataset.p,ed={a:d.from[0],ap:d.from[1],b:id,bp:p};
+      if(id===d.from[0]){restore();toast('不能接回自己')}
+      else if(d.orig&&d.orig.b===id&&d.orig.bp===p)restore();
+      else{const err=tryEdge(ed);
+        if(err){restore();render();suggest(ed,err,e.clientX+12,e.clientY+12);return}
+        if(!d.orig)snap();S.edges=S.edges.filter(x=>!(x.b===id&&x.bp===p));S.edges.push(ed)}}
+    render()}
+  else if(d.k==='node'&&!d.moved)hist.pop();
+  else if(d.k==='pan'&&!d.moved){
+    const hit=S.edges.find(x=>{const a=portXY(x.a,'o',x.ap),b=portXY(x.b,'i',x.bp);if(!a||!b)return false;const[px,py]=pt(e);
+      for(let t=0;t<=1;t+=.05){const dx=Math.max(40,Math.abs(b[0]-a[0])/2),u=1-t;
+        const X=u**3*a[0]+3*u*u*t*(a[0]+dx)+3*u*t*t*(b[0]-dx)+t**3*b[0],Y=u**3*a[1]+3*u*u*t*a[1]+3*u*t*t*b[1]+t**3*b[1];
+        if(Math.hypot(X-px,Y-py)<7)return true}return false});
+    if(hit){snap();S.edges=S.edges.filter(x=>x!==hit);toast('已刪除連線')}else S.sel=null;render()}
+});
+$('#pal').addEventListener('dragstart',e=>{const c=e.target.closest('.chip');if(c)e.dataTransfer.setData('text/plain',c.dataset.t)});
+cv.addEventListener('dragover',e=>e.preventDefault());
+cv.addEventListener('drop',e=>{e.preventDefault();const t=e.dataTransfer.getData('text/plain');if(!T[t])return;snap();const[x,y]=pt(e);S.sel=mk(t,x-90,y-20).id;render()});
+$('#pal').addEventListener('click',e=>{const c=e.target.closest('.chip');if(!c)return;snap();
+  const r=cv.getBoundingClientRect();S.sel=mk(c.dataset.t,(r.width/2-S.pan.x)/S.z-90+(seq%5)*14,(r.height/2-S.pan.y)/S.z-40+(seq%5)*14).id;render()});
+function delSel(){if(!S.sel)return;snap();S.edges=S.edges.filter(e=>e.a!==S.sel&&e.b!==S.sel);S.nodes=S.nodes.filter(n=>n.id!==S.sel);S.sel=null;render()}
+function undo(){const h=hist.pop();if(!h)return toast('沒有可復原的動作');Object.assign(S,JSON.parse(h));render()}
+$('#del').onclick=delSel;$('#zi').onclick=()=>zoom(1.15);$('#zo').onclick=()=>zoom(1/1.15);$('#zf').onclick=fit;$('#undo').onclick=undo;
+document.addEventListener('keydown',e=>{if(e.key==='Escape')pop.classList.remove('on');if(e.target.matches('input,select,button'))return;
+  if(e.key==='Delete'||e.key==='Backspace')delSel();if((e.ctrlKey||e.metaKey)&&e.key==='z'){e.preventDefault();undo()}});
+$('#preset').onchange=e=>{snap();preset(e.target.value)};
+const ro=new ResizeObserver(()=>S.uv?drawWires(analyse().bad):fit());ro.observe(cv);
+$('#inspBtn').onclick=()=>$('#insp').classList.toggle('show');
+// two-finger pinch zoom / pan (touch); runs before the single-pointer handlers
+const ptrs=new Map();function cap(e){try{cv.setPointerCapture(e.pointerId)}catch{}}
+const pinchState=()=>{const[a,b]=[...ptrs.values()],r=cv.getBoundingClientRect();return{d:Math.hypot(a[0]-b[0],a[1]-b[1])||1,c:[(a[0]+b[0])/2-r.left,(a[1]+b[1])/2-r.top]}};
+cv.addEventListener('pointerdown',e=>{ptrs.set(e.pointerId,[e.clientX,e.clientY]);if(ptrs.size!==2)return;
+  if(drag?.k==='wire'&&drag.orig){S.edges.push(drag.orig);hist.pop()}
+  const p=pinchState();drag={k:'pinch',d0:p.d,c0:p.c,z0:S.z,p0:{...S.pan}};cap(e);e.stopImmediatePropagation();render()},true);
+cv.addEventListener('pointermove',e=>{if(!ptrs.has(e.pointerId))return;ptrs.set(e.pointerId,[e.clientX,e.clientY]);if(drag?.k!=='pinch'||ptrs.size<2)return;
+  e.stopImmediatePropagation();const p=pinchState(),z=Math.min(1.6,Math.max(.2,drag.z0*p.d/drag.d0));
+  S.pan={x:p.c[0]-(drag.c0[0]-drag.p0.x)*z/drag.z0,y:p.c[1]-(drag.c0[1]-drag.p0.y)*z/drag.z0};S.z=z;S.uv=true;place()},true);
+const ptrEnd=e=>{ptrs.delete(e.pointerId);if(drag?.k==='pinch'){e.stopImmediatePropagation();if(ptrs.size<2){drag=null;drawWires(analyse().bad)}}};
+cv.addEventListener('pointerup',ptrEnd,true);cv.addEventListener('pointercancel',ptrEnd,true);
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),2000)}
+
+// ---------- dock tabs ----------
+const TABS=[['cmd','產生的指令'],['sched','排程器'],['res','結果比較'],['wav','小波視覺化'],['fc','預測檢視']];
+$('#tabs').innerHTML=TABS.map(([k,l])=>`<button role="tab" id="t-${k}" data-k="${k}" title="再點一次目前的分頁可收合面板">${l}</button>`).join('')+'<span style="flex:1"></span><button id="big" aria-pressed="false">放大面板</button>';
+function tab(k){document.body.classList.remove('dockmin');for(const[x]of TABS){$('#t-'+x).setAttribute('aria-selected',x===k);$('#p-'+x).classList.toggle('on',x===k)}if(k==='sched')sched();if(k==='wav')wav();if(k==='fc')fc()}
+$('#tabs').onclick=e=>{const k=e.target.closest('[data-k]')?.dataset.k;if(!k)return;if($('#t-'+k).getAttribute('aria-selected')==='true')document.body.classList.toggle('dockmin');else tab(k)};
+$('#big').onclick=()=>{document.body.classList.remove('dockmin');const on=document.body.classList.toggle("dockbig");$('#big').setAttribute('aria-pressed',on);$('#big').textContent=on?'縮小面板':'放大面板';if($('#p-sched').classList.contains('on'))sched()};
+
+// ---------- backend: live (gui/server.py) or demo (opened as a file / no server) ----------
+let LIVE=false,META=null;
+async function api(path,body){const r=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||`${r.status} ${r.statusText}`);return d}
+
+// ---------- scheduler ----------
+const SCH={jobs:[],paused:false,sel:null,run:null,drag:null,pmode:'signal',log:null};let jseq=1,rs=11;
+const rnd=()=>(rs=(rs*16807)%2147483647)/2147483647;
+function mkJob(name,g,c){const runs=[];for(const s of c.seeds)for(const pl of c.preds)runs.push({mid:`${c.ds}_${c.seq}_${pl}_${c.bb}_${c.variant}_s${s}`,pl,s,st:'wait',ep:0,tl:[],vl:[],mse:null,mae:null});
+  const j={id:'j'+jseq++,name,g,runs,paused:false,...c};SCH.jobs.push(j);return j}
+function target(j,pl){const b=R[j.ds]?.[RB.indexOf(j.bb)]||[.5,.5],v=j.variant;return(v==='base'?b[0]:v.startsWith('cnn')?b[1]*.97:v==='norm'?b[1]*1.02:b[1])*(0.78+pl/1500)}
+function startRun(j,r){Object.assign(r,{st:'run',ep:0,sub:0,tl:[],vl:[],stop:Math.max(4,j.epochs-Math.floor(rnd()*5))})}
+function stepEpoch(j,r){const m=target(j,r.pl),e=++r.ep;r.tl.push(m*(.78+.9*Math.exp(-e/2.2))+(rnd()-.5)*m*.03);r.vl.push(m*(.95+.8*Math.exp(-e/2.8))+(rnd()-.5)*m*.05);
+  if(e>=r.stop){r.st='done';r.mse=+(m*(.97+rnd()*.06)).toFixed(3);r.mae=+(Math.sqrt(r.mse)*.82).toFixed(3)}}
+const finish=(j,r)=>{startRun(j,r);while(r.st==='run')stepEpoch(j,r)};
+const running=()=>{for(const j of SCH.jobs)for(const r of j.runs)if(r.st==='run')return{j,r};return null};
+const nextRun=()=>{for(const j of SCH.jobs)if(!j.paused){const r=j.runs.find(r=>r.st==='wait');if(r)return{j,r}}return null};
+const jstate=j=>j.runs.every(r=>r.st==='done')?'done':j.runs.some(r=>r.st==='run')?'run':j.paused?'pause':
+  j.runs.some(r=>r.st==='fail')&&!j.runs.some(r=>r.st==='wait')?'fail':'wait';
+const SL={done:'完成',run:'執行中',pause:'已暫停',wait:'等待',fail:'有失敗'};
+setInterval(()=>{if(LIVE||SCH.paused)return;let c=running();if(!c){c=nextRun();if(!c)return;startRun(c.j,c.r)}   // demo only
+  if(++c.r.sub>=3){c.r.sub=0;stepEpoch(c.j,c.r)}schedUpd()},300);
+async function poll(){if(!LIVE)return;try{const st=await api('/api/state');SCH.jobs=st.jobs;SCH.paused=st.paused;SCH.pmode=st.pause_mode;schedUpd()}
+  catch(e){$('#t-sched').innerHTML='排程器 <span class="note">⚠ 後端沒有回應</span>'}}
+function schedUpd(){const all=SCH.jobs.flatMap(j=>j.runs),done=all.filter(r=>r.st==='done').length;
+  $('#t-sched').innerHTML=`排程器 <span class="note">${done}/${all.length}${running()&&!SCH.paused?' ●':SCH.paused?' ⏸':''}</span>`;
+  if($('#p-sched').classList.contains('on')&&!SCH.drag)sched()}
+function card(j,i){const st=jstate(j),k=j.runs.filter(r=>r.st==='done').length,lab=st==='run'&&SCH.paused?'暫停中':SL[st],fail=j.runs.some(r=>r.st==='fail');
+  return`<div class="job${SCH.sel===j.id?' sel':''}" draggable="true" data-j="${j.id}"><div class="jh"><span><span class="note">#${i+1}</span> <b>${esc(j.name)}</b></span><span class="st ${st}">${lab}</span></div>
+  <div class="bar"><b style="width:${k/j.runs.length*100}%"></b></div>
+  <div class="jf"><span>${k} / ${j.runs.length} run</span><span style="flex:1"></span><button data-a="up" aria-label="往前" ${i?'':'disabled'}>↑</button><button data-a="down" aria-label="往後" ${i<SCH.jobs.length-1?'':'disabled'}>↓</button>
+  ${fail?'<button data-a="retry">重跑失敗</button>':''}${st==='done'?'':`<button data-a="pause">${j.paused?'繼續':'暫停'}</button>`}<button data-a="del">刪除</button></div></div>`}
+const runSt=(j,r)=>r.st==='run'?`epoch ${r.ep}/${j.epochs}${r.it?` · iter ${r.it}`:''} <span class="bar mini"><b style="width:${r.ep/j.epochs*100}%"></b></span>`:
+  r.st==='done'?'完成':r.st==='fail'?'<span style="color:var(--acc)">失敗</span>':j.paused?'已暫停':'等待';
+function detail(){const j=SCH.jobs.find(x=>x.id===SCH.sel);if(!j)return'<p class="note">點左邊的實驗看裡面每個 run。</p>';
+  const r=j.runs[SCH.run];let h=`<div class="cmdhead"><strong>${esc(j.name)}</strong><span class="note">${esc(j.ds)} · L=${j.seq} · ${esc(j.bb)} · 變體 ${esc(j.variant)} · ${j.runs.length} run</span><span style="flex:1"></span>${j.g?'<button data-g>在畫布開啟此架構</button>':''}</div>`;
+  if(r&&(r.tl.length||r.st!=='wait'))h+=`<div class="flex runbox"><div style="flex:1;min-width:260px"><strong class="mono">${esc(r.mid)}</strong> <span class="note"><span style="color:var(--ink)">━ train</span> <span style="color:#ff4a1c">━ val</span> loss</span>${r.tl.length>1?'<svg class="plot" id="lc"></svg>':'<p class="note">還沒有 loss 曲線（至少要兩個 epoch；從結果檔載入的 run 沒有曲線）</p>'}
+    ${r.st==='fail'?`<pre>${esc(r.err||'')}</pre>`:''}${LIVE?`<p><button data-log>${SCH.log===r.mid?'隱藏 log':'看 log'}</button></p>${SCH.log===r.mid?'<pre id="logbox">載入中…</pre>':''}`:''}</div>
+    <div style="min-width:150px">${r.st==='done'?`<div class="note">test MSE</div><div class="big">${r.mse??'—'}</div><div class="note">MAE ${r.mae??'—'} · ${r.ep||'?'} epochs${r.ep&&r.ep<j.epochs?'（early stop）':''}</div>${!LIVE||r.setting?'<p><button data-fc>預測檢視</button></p>':''}`:
+      r.st==='fail'?'<div class="note">失敗</div><div class="big">×</div>':`<div class="note">訓練中</div><div class="big">${r.ep}/${j.epochs}</div><div class="note">epoch</div>`}</div></div>`;
+  h+=`<div class="scroll"><table class="rt"><thead><tr><th>model_id</th><th>pred</th><th>seed</th><th>狀態</th><th>MSE</th><th>MAE</th></tr></thead><tbody>${j.runs.map((r,i)=>`<tr class="${r.st!=='wait'?'click':''}${SCH.run===i?' on':''}" data-r="${i}">
+    <td class="mono">${esc(r.mid)}</td><td>${r.pl}</td><td>${r.s}</td><td>${runSt(j,r)}</td><td>${r.mse??''}</td><td>${r.mae??''}</td></tr>`).join('')}</tbody></table></div>`;
+  return h}
+function sched(){const p=$('#p-sched'),all=SCH.jobs.flatMap(j=>j.runs),done=all.filter(r=>r.st==='done').length,c=running(),sy=p.scrollTop,ly=$('#logbox')?.scrollTop;
+  const note=LIVE?`一次只跑一個 run。調整順序在目前的 run 結束後生效；暫停單一實驗會中止它正在跑的 run，恢復後從頭重跑（TSLib 沒有中途續訓）。${SCH.pmode==='signal'?'「暫停排程」會凍結正在跑的行程，繼續時接著跑。':'這台機器上「暫停排程」會等目前的 run 跑完才停。'}結果檔裡已經有的 run 會直接標成完成。可以拖曳卡片排序。`
+    :'示範模式：沒有連到後端，資料是模擬的，約 1 秒一個 epoch。執行 <code>python gui/server.py</code> 後用瀏覽器開它給的網址，就會真的跑 run.py。可以拖曳卡片排序。';
+  p.innerHTML=`<div class="sbar"><button id="sg" class="${SCH.paused?'pri':''}">${SCH.paused?'▶ 繼續排程':'⏸ 暫停排程'}</button>
+  <div style="flex:1;min-width:180px"><div class="bar"><b style="width:${all.length?done/all.length*100:0}%"></b></div><span class="note">全部 ${done} / ${all.length} 個 run 完成</span></div>
+  <div>${c?`<span class="note">${SCH.paused?'暫停在':'正在跑'}</span> <strong>${esc(c.j.name)}</strong> <span class="mono">${esc(c.r.mid)}</span> · epoch ${c.r.ep}/${c.j.epochs}`:'<span class="note">目前沒有在跑的 run</span>'}</div></div>
+  <p class="note">${note}</p>
+  <div class="sgrid"><div>${SCH.jobs.map(card).join('')||'<p class="note">排程是空的。在畫布上接好架構後按「加入排程」。</p>'}</div><div>${detail()}</div></div>`;
+  p.scrollTop=sy;
+  const j=SCH.jobs.find(x=>x.id===SCH.sel),r=j?.runs[SCH.run],lc=$('#lc');if(lc&&r)line(lc,[r.tl,r.vl],['var(--ink)','#ff4a1c'],120);
+  if($('#logbox')&&r)api(`/api/log?job=${j.id}&run=${SCH.run}`).then(d=>{const b=$('#logbox');if(b){b.textContent=d.text||'（還沒有輸出）';b.scrollTop=ly??b.scrollHeight}}).catch(e=>{const b=$('#logbox');if(b)b.textContent=e.message})}
+async function jobAct(a,j,i,to){
+  if(LIVE){try{if(a==='move')await api(`/api/jobs/${j.id}/move`,{to});else if(a==='pause')await api(`/api/jobs/${j.id}/${j.paused?'resume':'pause'}`,{});
+      else if(a==='del')await api(`/api/jobs/${j.id}/delete`,{});else if(a==='retry')await api(`/api/jobs/${j.id}/retry`,{});
+      if(a==='del'&&SCH.sel===j.id)SCH.sel=null;if(a==='pause'&&!j.paused&&j.runs.some(r=>r.st==='run'))toast('已暫停；中止的 run 恢復後會從頭重跑');await poll()}catch(e){toast(e.message)}return}
+  if(a==='move'){SCH.jobs.splice(i,1);SCH.jobs.splice(to,0,j)}
+  else if(a==='pause'){j.paused=!j.paused;const r=j.runs.find(r=>r.st==='run');
+    if(j.paused&&r){Object.assign(r,{st:'wait',ep:0,tl:[],vl:[]});toast('已暫停；中止的 run 恢復後會從頭重跑')}else toast(j.paused?'已暫停':'已繼續')}
+  else if(a==='del'){SCH.jobs.splice(i,1);if(SCH.sel===j.id)SCH.sel=null;toast('已刪除：'+j.name)}
+  schedUpd();sched()}
+$('#p-sched').addEventListener('click',async e=>{const b=e.target.closest('button'),jc=e.target.closest('.job'),tr=e.target.closest('tr[data-r]');
+  if(b?.id==='sg'){if(LIVE){try{await api('/api/scheduler',{paused:!SCH.paused});await poll()}catch(x){toast(x.message)}}else SCH.paused=!SCH.paused;
+    toast(SCH.paused?(SCH.pmode==='signal'?'排程已暫停，正在跑的 run 已凍結':'排程已暫停，目前的 run 跑完就停'):'排程繼續');return sched()}
+  if(b?.dataset.g!=null){const j=SCH.jobs.find(x=>x.id===SCH.sel);snap();loadGraph(j.g);S.sel=null;render();fit();return toast('已在畫布開啟：'+j.name)}
+  if(b?.dataset.fc!=null){FC.sel=`${SCH.sel}|${SCH.run}`;return tab('fc')}
+  if(b?.dataset.log!=null){const r=SCH.jobs.find(x=>x.id===SCH.sel).runs[SCH.run];SCH.log=SCH.log===r.mid?null:r.mid;return sched()}
+  if(jc){const i=SCH.jobs.findIndex(x=>x.id===jc.dataset.j),j=SCH.jobs[i],a=b?.dataset.a;
+    if(a==='up'||a==='down')return jobAct('move',j,i,a==='up'?i-1:i+1);
+    if(a==='pause'||a==='del'||a==='retry')return jobAct(a,j,i);
+    if(!b){SCH.sel=j.id;SCH.run=null;SCH.log=null}}
+  else if(tr&&tr.classList.contains('click')){SCH.run=+tr.dataset.r;SCH.log=null}
+  else return;
+  schedUpd();sched()});
+$('#p-sched').addEventListener('dragstart',e=>{const c=e.target.closest('.job');if(c){SCH.drag=c.dataset.j;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/x-job',c.dataset.j)}});
+$('#p-sched').addEventListener('dragover',e=>{const c=e.target.closest('.job');if(!SCH.drag||!c)return;e.preventDefault();
+  $('#p-sched').querySelectorAll('.over').forEach(x=>x.classList.remove('over'));c.classList.add('over')});
+$('#p-sched').addEventListener('drop',e=>{const c=e.target.closest('.job');if(!SCH.drag||!c)return;e.preventDefault();
+  const from=SCH.jobs.findIndex(x=>x.id===SCH.drag),j=SCH.jobs[from],rest=SCH.jobs.filter(x=>x!==j),to=rest.findIndex(x=>x.id===c.dataset.j);
+  SCH.drag=null;if(to<0||c.dataset.j===j.id)return sched();jobAct('move',j,from,to)});
+$('#p-sched').addEventListener('dragend',()=>{SCH.drag=null;sched()});
+$('#run').onclick=async()=>{const A=analyse();if(A.issues.some(i=>i[0]==='e')){toast('圖形還有錯誤，不能加入排程');tab('cmd');return}
+  const c=A.cfg,name=`${c.ds.data} · ${c.models[0]} · ${c.variant}`,g=JSON.stringify({nodes:S.nodes,edges:S.edges});
+  if(LIVE){try{const r=await api('/api/jobs',{name,graph:g,cfg:c});SCH.sel=r.id;SCH.run=null;await poll();tab('sched');toast(`已加入排程：${r.runs} 個 run`)}catch(e){toast('無法加入：'+e.message)}return}
+  const j=mkJob(name,g,{ds:c.ds.data,seq:+c.ds.seq_len,bb:c.models[0],variant:c.variant,preds:[...c.ds.pred],seeds:String(c.tr.seeds).trim().split(/\s+/),epochs:+c.tr.epochs});
+  SCH.sel=j.id;SCH.run=null;tab('sched');schedUpd();toast(`已加入排程：${j.runs.length} 個 run（模擬）`)};
+function seedJobs(){const cf=(v,seeds)=>({ds:'ETTh1',seq:96,bb:'DLinear',variant:v,preds:[96,192,336,720],seeds,epochs:10});
+  const j1=mkJob('ETTh1 · DLinear · base',build('base'),cf('base',[2021]));j1.runs.forEach(r=>finish(j1,r));
+  const j2=mkJob('ETTh1 · DLinear · dwt',build('dwt'),cf('dwt',[2021,2022,2023]));j2.runs.slice(0,5).forEach(r=>finish(j2,r));startRun(j2,j2.runs[5]);stepEpoch(j2,j2.runs[5]);stepEpoch(j2,j2.runs[5]);
+  mkJob('ETTh1 · DLinear · cnn',build('cnn'),cf('cnn',[2021,2022,2023]));
+  const j4=mkJob('ETTh1 · DLinear · norm',build('norm'),cf('norm',[2021,2022,2023]));j4.paused=true;
+  SCH.sel=j2.id;SCH.run=4}
+
+// ---------- results ----------
+// demo data: averages of the four horizons from the 114 上 report, tables 3.1 / 3.2 (pre-fix code, one seed)
+const R={ETTh1:[[.506,.687],[.460,.468],[.630,.467],[.954,.671],[.465,.450]],ETTh2:[[.453,.443],[.564,.382],[2.025,.416],[4.684,.498],[.383,.380]],
+ ETTm1:[[.560,.610],[.404,.417],[.529,.398],[.938,.469],[.407,.408]],ETTm2:[[.323,.318],[.355,.285],[1.029,.289],[1.601,.375],[.291,.290]],
+ Exchange:[[.506,.490],[.340,.377],[.473,.368],[1.350,.522],[.364,.358]],ILI:[[3.139,2.862],[4.454,4.548],[6.438,4.458],[4.754,2.586],[2.964,2.796]],
+ Weather:[[.387,.281],[.265,.273],[.243,.251],[.615,.265],[.267,.266]]};
+const RB=['Autoformer','DLinear','TSMixer','Transformer','iTransformer'];
+const RSV={a:'dwt',b:'base',data:null};
+function heat(rows,cols,get,la,lb){const cell=(b,d)=>{if(b==null||d==null)return'<td class="note">—</td>';const ch=d/b-1,a=Math.min(1,Math.abs(ch)/.6);
+    const col=ch<0?`color-mix(in srgb,#1a9a6b ${a*70}%,transparent)`:`color-mix(in srgb,#ff4a1c ${a*70}%,transparent)`;
+    return`<td style="background:${col}" title="${lb} ${b} → ${la} ${d}">${(ch*100).toFixed(1)}%</td>`};
+  return`<div class="scroll"><table class="hm"><thead><tr><th>MSE 變化（${esc(la)} vs ${esc(lb)}）</th>${cols.map(b=>`<th>${esc(b)}</th>`).join('')}</tr></thead><tbody>${rows.map(k=>`<tr><th>${esc(k)}</th>${cols.map(b=>cell(...get(k,b))).join('')}</tr>`).join('')}</tbody></table></div>`}
+async function res(force){const p=$('#p-res');
+  if(!LIVE){p.innerHTML=`<div class="flex">${heat(Object.keys(R),RB,(k,b)=>R[k][RB.indexOf(b)],'DWT','baseline')}
+    <div style="max-width:380px"><p><strong>綠色 = DWT 比 baseline 好。</strong>示範模式：這是 114 上專題報告表 3.1／3.2 的四個預測長度平均，修正前的程式碼、單一 seed。</p><p class="note">連上後端後，這裡改讀結果檔，可以選任兩個變體比較。</p></div></div>`;return}
+  if(!RSV.data||force)try{RSV.data=await api('/api/summary')}catch(e){p.innerHTML=`<p>${esc(e.message)}</p>`;return}
+  const D=RSV.data,dss=Object.keys(D),bbs=META.backbones,vs=META.variants,sel=(id,v)=>`<select id="${id}">${vs.map(x=>`<option ${x===v?'selected':''}>${x}</option>`).join('')}</select>`;
+  p.innerHTML=`<div class="ctl"><label for="ra">比較</label>${sel('ra',RSV.a)}<label for="rb">相對於</label>${sel('rb',RSV.b)}<button id="rr">重新讀取</button></div>`+
+    (dss.length?`<div class="flex">${heat(dss,bbs,(k,b)=>[D[k]?.[b]?.[RSV.b],D[k]?.[b]?.[RSV.a]],RSV.a,RSV.b)}<div style="max-width:380px"><p><strong>綠色 = ${esc(RSV.a)} 比 ${esc(RSV.b)} 好。</strong>每格是所有預測長度與 seed 的平均 test MSE。</p><p class="note">只算 run_matrix 預設設定的 run（model_id 沒有 _cfg- 標籤）。顯著性檢定用 collect_results.py。</p></div></div>`
+      :'<p>結果檔裡還沒有符合命名規則的 run。跑完排程後回來按「重新讀取」。</p>');
+  p.querySelector('#ra').onchange=e=>{RSV.a=e.target.value;res()};p.querySelector('#rb').onchange=e=>{RSV.b=e.target.value;res()};p.querySelector('#rr').onclick=()=>res(true)}
+
+// ---------- wavelet view: real single-level DWT, on dataset columns when live ----------
+const WV={haar:[[.7071067811865476,.7071067811865476]],db2:[[-.12940952255092145,.22414386804185735,.836516303737469,.48296291314469025]]};
+function dwt1(x,w){const h=w[0].slice().reverse(),k=h.length,g=h.map((v,i)=>(i%2?-1:1)*h[k-1-i]),n=x.length,a=[],d=[];
+  for(let i=0;i<n;i+=2){let s=0,t=0;for(let j=0;j<k;j++){const v=x[(i+j)%n];s+=h[j]*v;t+=g[j]*v}a.push(s);d.push(t)}return[a,d]}
+function idwt1(a,d,w){const h=w[0].slice().reverse(),k=h.length,g=h.map((v,i)=>(i%2?-1:1)*h[k-1-i]),n=a.length*2,x=new Array(n).fill(0);
+  for(let i=0;i<a.length;i++)for(let j=0;j<k;j++){x[(2*i+j)%n]+=h[j]*a[i]+g[j]*d[i]}return x}
+function line(svgEl,series,cols,h){const W=svgEl.clientWidth||600;svgEl.setAttribute('viewBox',`0 0 ${W} ${h}`);svgEl.setAttribute('height',h);
+  const all=series.flat().filter(v=>v!=null),mn=Math.min(...all),mx=Math.max(...all),y=v=>h-6-(v-mn)/(mx-mn||1)*(h-12);
+  svgEl.innerHTML=series.map((s,i)=>`<polyline fill="none" stroke="${cols[i]}" stroke-width="1.6" points="${s.map((v,j)=>v==null?'':`${(j/(s.length-1||1)*(W-4)+2).toFixed(1)},${y(v).toFixed(1)}`).join(' ')}"/>`).join('')}
+const WS={ds:'ETTh1',col:'',start:0,cols:null};
+async function wav(){const p=$('#p-wav');
+  if(!p.dataset.init){p.dataset.init=1;p.innerHTML=`<div class="ctl"><label for="ww">wavelet</label><select id="ww"><option>db2</option><option>haar</option></select>
+   ${LIVE?`<label for="wd">資料集</label><select id="wd">${Object.keys(DS).map(k=>`<option ${k===WS.ds?'selected':''}>${k}</option>`).join('')}</select><label for="wc">欄位</label><select id="wc"></select>
+     <label for="wo">起點</label><input id="wo" type="number" min="0" step="96" value="0" style="width:90px">`:'<label for="wn">雜訊</label><input id="wn" type="range" min="0" max="1" step=".05" value=".3">'}
+   <span class="note" id="wsrc"></span></div>
+   <div class="flex" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px">
+   <div><strong>原始 x</strong><svg class="plot" id="w0"></svg></div><div><strong>近似 cA（低頻）</strong><svg class="plot" id="w1"></svg></div>
+   <div><strong>細節 cD（高頻）</strong><svg class="plot" id="w2"></svg></div><div><strong>重建誤差 x − IDWT(cA, cD)</strong> <span class="note" id="we"></span><svg class="plot" id="w3"></svg></div></div>`;
+   p.querySelector('#ww').onchange=()=>wav();
+   if(LIVE){p.querySelector('#wd').onchange=e=>{WS.ds=e.target.value;WS.col='';WS.cols=null;wav()};p.querySelector('#wc').onchange=e=>{WS.col=e.target.value;wav()};p.querySelector('#wo').onchange=e=>{WS.start=+e.target.value||0;wav()}}
+   else p.querySelector('#wn').oninput=()=>wav()}
+  const w=WV[$('#ww').value],L=192;let x=null;
+  if(LIVE){try{const d=await api(`/api/sample?ds=${encodeURIComponent(WS.ds)}&col=${encodeURIComponent(WS.col)}&start=${WS.start}&n=${L}`);x=d.values;
+      if(!WS.cols){WS.cols=d.columns;$('#wc').innerHTML=d.columns.map(c=>`<option ${c===d.column?'selected':''}>${esc(c)}</option>`).join('')}WS.col=d.column;
+      $('#wsrc').textContent=`${WS.ds} · ${d.column} · 第 ${d.start}–${d.start+x.length-1} 筆`}catch(e){$('#wsrc').textContent=`讀不到資料集（${e.message}），改用合成訊號`}}
+  if(!x||x.length<8){const nz=+($('#wn')?.value??.3);let r=7;const rn=()=>(r=(r*16807)%2147483647)/2147483647-.5;
+    x=Array.from({length:L},(_,t)=>Math.sin(t/24*2*Math.PI)+.6*Math.cos(t/96*2*Math.PI)+nz*2*rn());if(!LIVE)$('#wsrc').textContent='示範模式：合成訊號（日週期 + 週趨勢 + 雜訊）'}
+  if(x.length%2)x=x.slice(1);
+  const[a,d]=dwt1(x,w),xr=idwt1(a,d,w),err=x.map((v,i)=>v-xr[i]),sc=Math.max(...x.map(Math.abs))||1;
+  line($('#w0'),[x],['var(--ink)'],110);line($('#w1'),[a],['#2f6fdf'],110);line($('#w2'),[d],['#ff4a1c'],110);line($('#w3'),[err.map(v=>v/sc*1e6)],['var(--mute)'],110);
+  $('#we').textContent=`最大 ${Math.max(...err.map(Math.abs)).toExponential(1)}（週期延伸，邊界與 pytorch_wavelets 的對稱延伸不同）`}
+
+// ---------- forecast view: pred vs true from results/<setting>/ when live ----------
+const FC={sel:'',cmp:'',i:0,c:0};
+function doneRuns(){const o=[];SCH.jobs.forEach(j=>j.runs.forEach((r,i)=>{if(r.st==='done'&&(r.setting||!LIVE))o.push({k:`${j.id}|${i}`,j,r})}));return o}
+async function fc(){const p=$('#p-fc');
+  if(!LIVE){if(!p.dataset.init){p.dataset.init=1;p.innerHTML=`<div class="ctl"><label for="fs">樣本</label><input id="fs" type="range" min="0" max="40" value="12"><span id="fl" class="note"></span>
+     <span class="note">示範模式：模擬資料。連上後端後讀 test 結果的 pred.npy / true.npy</span></div><svg class="plot" id="fp"></svg>
+     <p class="note"><span style="color:var(--ink)">━ 真值</span>　<span style="color:#ff4a1c">━ DWT</span>　<span style="color:#2f6fdf">━ baseline</span>　左側 96 點為輸入</p>`;p.querySelector('#fs').oninput=fc}
+    const s=+$('#fs').value;$('#fl').textContent=`#${s}`;let r=s*97+3;const rn=()=>(r=(r*16807)%2147483647)/2147483647-.5;
+    const tr=Array.from({length:192},(_,t)=>Math.sin((t+s*7)/24*2*Math.PI)+.5*Math.cos((t+s)/80*2*Math.PI)+.15*rn());
+    const pd=tr.map((v,i)=>i<96?null:v+.18*Math.sin(i/9)+.08*rn()),pb=tr.map((v,i)=>i<96?null:v*.75+.3*Math.sin(i/13));
+    const fill=a=>a.map((v,i)=>v??tr[i]);line($('#fp'),[tr,fill(pb),fill(pd)],['var(--ink)','#2f6fdf','#ff4a1c'],200);return}
+  const runs=doneRuns();if(!runs.find(x=>x.k===FC.sel))FC.sel=runs[0]?.k||'';
+  const me=runs.find(x=>x.k===FC.sel),same=runs.filter(x=>me&&x.k!==me.k&&x.r.pl===me.r.pl&&x.j.ds===me.j.ds);if(!same.find(x=>x.k===FC.cmp))FC.cmp='';
+  const opt=(list,v,none)=>(none?`<option value="">（不比較）</option>`:'')+list.map(x=>`<option value="${x.k}" ${x.k===v?'selected':''}>${esc(x.r.mid)}</option>`).join('');
+  p.innerHTML=runs.length?`<div class="ctl"><label for="fr">run</label><select id="fr">${opt(runs,FC.sel)}</select><label for="fx">比較</label><select id="fx">${opt(same,FC.cmp,true)}</select>
+    <label for="fs">樣本</label><input id="fs" type="range" min="0" max="0" value="${FC.i}"><label for="fch">通道</label><input id="fch" type="number" min="0" value="${FC.c}" style="width:70px"><span id="fl" class="note"></span></div>
+    <svg class="plot" id="fp"></svg><p class="note"><span style="color:var(--ink)">━ 真值</span>　<span style="color:#ff4a1c">━ 所選 run</span>　<span style="color:#2f6fdf">━ 比較</span>　（只有預測區段；TSLib 沒有存輸入窗）</p>`
+    :'<p>還沒有完成、而且有測試結果的 run。排程跑完後再回來。</p>';
+  if(!runs.length)return;
+  p.querySelector('#fr').onchange=e=>{FC.sel=e.target.value;FC.i=0;fc()};p.querySelector('#fx').onchange=e=>{FC.cmp=e.target.value;fc()};
+  p.querySelector('#fs').onchange=e=>{FC.i=+e.target.value;draw()};p.querySelector('#fch').onchange=e=>{FC.c=+e.target.value||0;draw()};
+  const get=k=>{const[j,r]=k.split('|');return api(`/api/forecast?job=${j}&run=${r}&i=${FC.i}&c=${FC.c}`)};
+  async function draw(){try{const a=await get(FC.sel),b=FC.cmp?await get(FC.cmp):null;const s=$('#fs');s.max=a.samples-1;s.value=a.sample;FC.i=a.sample;FC.c=a.channel;$('#fch').max=a.channels-1;$('#fch').value=a.channel;
+      $('#fl').textContent=`樣本 ${a.sample}/${a.samples-1} · 通道 ${a.channel}/${a.channels-1}`;line($('#fp'),[a.true,...(b?[b.pred]:[]),a.pred],['var(--ink)',...(b?['#2f6fdf']:[]),'#ff4a1c'],200)}
+    catch(e){$('#fl').textContent=e.message}}
+  draw()}
+
+// ---------- command preview from the server (live) ----------
+let pvTok=0;
+async function preview(c){const tok=++pvTok;try{const d=await api('/api/preview',{cfg:c});if(tok!==pvTok)return;
+    $('#cmd').textContent=d.runs[0].cmd;const n=$('#pvnote');if(n)n.textContent=`後端產生的指令（${d.runs.length} 個 run 的第一個）；model_id ${d.runs[0].mid}`}
+  catch(e){if(tok!==pvTok)return;const n=$('#pvnote');if(n){n.textContent='後端拒絕：'+e.message;n.style.color='var(--acc)'}}}
+
+// ---------- start ----------
+(async()=>{
+  try{META=await api('/api/meta');LIVE=!!META.live}catch{}
+  if(LIVE){for(const k of Object.keys(DS))delete DS[k];
+    for(const[k,v]of Object.entries(META.datasets)){DS[k]=v.channels;PL[k]=v.pred_lens;SEQ[k]=v.seq_len}
+    BB.splice(0,BB.length,...META.backbones);
+    $('#mode').textContent=META.fake?'已連線：模擬執行（--fake）':META.no_gpu?'已連線：實際執行（CPU）':'已連線：實際執行';
+    await poll();setInterval(poll,1000)}
+  else{$('#mode').textContent='示範模式：沒有連到後端';seedJobs()}
+  preset('dwt');res();tab('cmd');schedUpd()})();
+}
+</script>
+</body>
+</html>

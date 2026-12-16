@@ -19,7 +19,10 @@ pip install -r requirements-tsfm.txt       # only for upstream zero-shot TSFMs (
 
 python tests/test_multires.py              # DWT/CNN wrapper tests, CPU, ~1 min
 python tests/test_run_script.py            # script launcher parsing
+python -m pytest tests/test_gui.py tests/test_gui_browser.py   # GUI backend + browser (needs playwright)
 python -m pytest tests/test_multires.py -k cnn   # one test / a subset
+
+python gui/server.py --open                # GUI at http://127.0.0.1:8765 (--fake: simulated runs)
 
 # one run (add --no_use_gpu on a machine without CUDA)
 python -u run.py --task_name long_term_forecast --is_training 1 \
@@ -36,7 +39,7 @@ python scripts/run_script.py scripts/long_term_forecast/ETT_script --list
 python scripts/run_script.py scripts/long_term_forecast/ETT_script/DLinear_ETTh1.sh --pred_len 96 --set train_epochs=1 --dry_run
 ```
 
-No linter or CI is configured. Datasets go in `./dataset/` (not in git; download links in README).
+CI: `.github/workflows/gui.yml` runs the GUI tests only (no linter, no model tests in CI). Datasets go in `./dataset/` (not in git; download links in README).
 
 ## Architecture
 
@@ -51,6 +54,13 @@ Flow: `run.py` parses every argument (one flat argparse namespace shared by all 
 - `models/CNN.py`: same structure with learnable stride-2 `Conv1d` / `ConvTranspose1d` filters shared across channels; `--cnn_init db2|random`, `--cnn_kernel`, `--cnn_freeze`.
 - `layers/MultiRes_Branch.py`: shared `ResolutionBranch` (copies args with the sub-band `seq_len`/`pred_len`, clamps `label_len`, builds the decoder input, passes no time marks), `InstanceNorm`, and the backbone whitelist `SUPPORTED_BACKBONES`.
 - Backbones differ in built-in normalisation: TSLib's `iTransformer` already normalises per instance; DLinear, TSMixer, Transformer and Autoformer do not. That is why the `norm` variant exists in every comparison.
+
+### GUI (`gui/`)
+
+- `gui/static/index.html` is one self-contained page (node editor, shape checks, scheduler, results/wavelet/forecast tabs). Opened as a file or without the backend it runs in demo mode with simulated data; served by `gui/server.py` it uses the API.
+- Shape inference, shape tools and graph checks live only in the page. The page sends a derived `cfg` to the server; `gui/runs.py:normalize` validates every field and `build_runs` builds the run.py arguments (same naming as `run_matrix.py`; non-default settings add `_cfg-<tag>` after the seed, which `collect_results.py` reports as variant `<variant>+<tag>`). Never pass browser strings to the command line unchecked.
+- `gui/scheduler.py` runs one process at a time, parses TSLib's stdout for progress, keeps state in `gui_state/jobs.json` and logs in `gui_state/logs/`. Global pause is SIGSTOP/SIGCONT on POSIX. `gui/fake_run.py` stands in for run.py in `--fake` mode and in tests.
+- The server binds 127.0.0.1, checks the Host header and only accepts JSON POSTs; keep it that way (it starts processes).
 
 ## Gotchas
 

@@ -1,0 +1,240 @@
+"""GUI backend tests: config validation, command building, result lookup, scheduler, HTTP API.
+
+No torch needed; the scheduler runs gui/fake_run.py instead of run.py.
+    python -m pytest tests/test_gui.py
+"""
+import copy
+import json
+import os
+import sys
+import tempfile
+import time
+import unittest
+import urllib.error
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'gui'))
+import runs  # noqa: E402
+import server  # noqa: E402
+from scheduler import Scheduler  # noqa: E402
+
+CFG = {'ds': {'data': 'ETTh1', 'seq_len': 96, 'pred': [96, 192], 'features': 'M'},
+       'tr': {'epochs': 2, 'bs': 32, 'lr': 0.0001, 'patience': 3, 'seeds': '2021 2022'},
+       'variant': 'dwt', 'models': ['DLinear'], 'bb': {'d_model': 512, 'e_layers': 2, 'out': 'auto'},
+       'dwt': {'wavelet': 'db2', 'level': 1}, 'tools': 0}
+
+
+def cfg(**changes):
+    c = copy.deepcopy(CFG)
+    for path, v in changes.items():
+        *head, last = path.split('__')
+        d = c
+        for h in head:
+            d = d[h]
+        d[last] = v
+    return c
+
+
+def wait_for(pred, timeout=20):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        if pred():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+class ConfigTest(unittest.TestCase):
+    def test_runs_match_run_matrix(self):
+        rs = runs.build_runs(runs.normalize(CFG))
+        self.assertEqual([r['mid'] for r in rs], ['ETTh1_96_96_DLinear_dwt_s2021', 'ETTh1_96_192_DLinear_dwt_s2021',
+                                                  'ETTh1_96_96_DLinear_dwt_s2022', 'ETTh1_96_192_DLinear_dwt_s2022'])
+        a = rs[0]['argv']
+        self.assertEqual(a[a.index('--model') + 1], 'DWT')
+        self.assertEqual(a[a.index('--backbone_model') + 1], 'DLinear')
+        self.assertEqual(a[a.index('--label_len') + 1], '48')
+        self.assertNotIn('--wavelet', a)
+
+    def test_non_default_settings_are_tagged(self):
+        r = runs.build_runs(runs.normalize(cfg(dwt__wavelet='haar', bb__d_model=256)))[0]
+        self.assertEqual(r['mid'], 'ETTh1_96_96_DLinear_dwt_s2021_cfg-haar-dm256')
+        self.assertIn('haar', r['argv'])
+        r = runs.build_runs(runs.normalize(cfg(variant='cnn', cnn={'kernel': 6, 'init': 'db2', 'freeze': '是'})), no_gpu=True)[0]
+        self.assertTrue(r['mid'].endswith('_cfg-k6-frz'))
+        self.assertEqual(r['argv'][-1], '--no_use_gpu')
+        self.assertIn('--cnn_freeze', r['argv'])
+        r = runs.build_runs(runs.normalize(cfg(ds__features='MS')))[0]
+        self.assertEqual(r['argv'][r['argv'].index('--c_out') + 1], '1')
+
+    def test_rejects(self):
+        bad = [cfg(models=['DLinear', 'TSMixer']), cfg(tools=2), cfg(variant='nope'), cfg(ds__data='../etc'),
+               cfg(ds__seq_len='96; rm -rf /'), cfg(ds__pred=[]), cfg(tr__seeds=''), cfg(dwt__level=2),
+               cfg(dwt__wavelet='bad'), cfg(variant='cnn', cnn={'kernel': 5}), cfg(bb__out='48'), cfg(models=['Evil'])]
+        for c in bad:
+            with self.assertRaises(runs.ConfigError, msg=c):
+                runs.normalize(c)
+
+    def test_results_lookup_and_summary(self):
+        with tempfile.TemporaryDirectory() as d:
+            tail = '_DWT_ETTh1_ftM_sl96_ll48_pl96_dm512_nh8_el2_dl1_df2048_expand2_dc4_fc3_ebtimeF_dtTrue_Exp_0'
+            with open(os.path.join(d, runs.RESULT_FILE), 'w') as f:
+                for mid, m in [('ETTh1_96_96_DLinear_dwt_s2021', .4), ('ETTh1_96_96_DLinear_dwt_s2021_cfg-haar', .9),
+                               ('ETTh1_96_96_DLinear_base_s2021', .5)]:
+                    f.write(f'long_term_forecast_{mid}{tail}  \nmse:{m}, mae:0.3, dtw:Not calculated\n\n')
+            done = runs.finished(d)
+            self.assertEqual(runs.lookup('ETTh1_96_96_DLinear_dwt_s2021', done)[1], (.4, .3))
+            self.assertEqual(runs.lookup('ETTh1_96_96_DLinear_dwt_s2021_cfg-haar', done)[1], (.9, .3))
+            self.assertIsNone(runs.lookup('ETTh1_96_96_DLinear_dwt_s2022', done))
+            self.assertEqual(runs.summary(d), {'ETTh1': {'DLinear': {'dwt': .4, 'base': .5}}})
+
+    def test_dataset_sample(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, 'dataset', 'ETT-small'))
+            with open(os.path.join(d, 'dataset', 'ETT-small', 'ETTh1.csv'), 'w') as f:
+                f.write('date,A,OT\n' + ''.join(f'2020-01-01 {i:02d}:00:00,{i},{-i}\n' for i in range(20)))
+            s = runs.dataset_sample('ETTh1', 'A', 5, 8, d)
+            self.assertEqual(s['values'], [float(i) for i in range(5, 13)])
+            self.assertEqual(runs.dataset_sample('ETTh1', 'nope', 0, 8, d)['column'], 'OT')
+            with self.assertRaises(KeyError):
+                runs.dataset_sample('../../x', 'A', 0, 8, d)
+
+
+class SchedulerTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.s = Scheduler(self.tmp.name, root=self.tmp.name, fake=True, fake_delay=0.05, autostart=False)
+
+    def tearDown(self):
+        self.s.stop()
+        self.tmp.cleanup()
+
+    def run_all(self, timeout=30):
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            self.s.step()
+            with self.s.lock:
+                if not self.s.proc and not self.s._next():
+                    return
+            time.sleep(0.05)
+        self.fail('scheduler did not finish')
+
+    def test_runs_in_order_and_parses_progress(self):
+        a = self.s.add_job('a', '', cfg(tr__seeds='1'))
+        b = self.s.add_job('b', '', cfg(tr__seeds='2'))
+        self.s.move_job(b['id'], 0)
+        self.s.step()
+        self.assertIs(self.s.cur[0], b)
+        self.run_all()
+        for j in (a, b):
+            for r in j['runs']:
+                self.assertEqual(r['st'], 'done')
+                self.assertGreater(r['ep'], 0)
+                self.assertEqual(len(r['tl']), r['ep'])
+                self.assertIsNotNone(r['mse'])
+                self.assertTrue(r['setting'].endswith('_fake'))
+                self.assertTrue(os.path.exists(self.s.log_path(r)))
+
+    def test_pause_job_stops_current_run(self):
+        j = self.s.add_job('a', '', cfg(tr__epochs=50))
+        self.s.step()
+        self.assertTrue(wait_for(lambda: j['runs'][0]['ep'] >= 1))
+        self.s.pause_job(j['id'])
+        self.assertEqual(j['runs'][0]['st'], 'wait')
+        self.assertEqual(j['runs'][0]['ep'], 0)
+        self.assertFalse(self.s.step())  # paused job is not picked
+        time.sleep(0.3)  # the stopped process must not write into the run any more
+        self.assertEqual(j['runs'][0]['ep'], 0)
+        self.s.pause_job(j['id'], False)
+        self.assertTrue(self.s.step())
+
+    def test_global_pause_and_delete(self):
+        j = self.s.add_job('a', '', cfg(tr__epochs=50))
+        self.s.set_paused(True)
+        self.assertFalse(self.s.step())
+        self.s.set_paused(False)
+        self.assertTrue(self.s.step())
+        self.s.delete_job(j['id'])
+        self.assertEqual(self.s.jobs, [])
+        self.assertIsNone(self.s.proc)
+
+    def test_retry_and_persistence(self):
+        j = self.s.add_job('a', '', cfg())
+        j['runs'][0]['st'] = 'fail'
+        self.s.retry_job(j['id'])
+        self.assertEqual(j['runs'][0]['st'], 'wait')
+        j['runs'][1]['st'] = 'run'  # as if the server died mid-run
+        self.s._save()
+        again = Scheduler(self.tmp.name, root=self.tmp.name, fake=True, autostart=False)
+        self.assertEqual([r['st'] for r in again.jobs[0]['runs']], ['wait'] * 4)
+
+    def test_finished_runs_are_not_rerun(self):
+        with open(os.path.join(self.tmp.name, runs.RESULT_FILE), 'w') as f:
+            f.write('long_term_forecast_ETTh1_96_96_DLinear_dwt_s2021_DWT_x\nmse:0.5, mae:0.4, dtw:Not calculated\n')
+        j = self.s.add_job('a', '', cfg(tr__seeds='2021'))
+        self.assertEqual([r['st'] for r in j['runs']], ['done', 'wait'])
+        self.assertEqual(j['runs'][0]['mse'], 0.5)
+
+
+class HttpTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.httpd, cls.sched = server.serve(port=0, state_dir=cls.tmp.name, fake=True, autostart=False)
+        cls.base = f'http://127.0.0.1:{cls.httpd.server_address[1]}'
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.sched.stop()
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+        cls.tmp.cleanup()
+
+    def call(self, path, body=None, headers=None, ctype='application/json'):
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(self.base + path, data=data, headers=headers or {})
+        if data is not None and ctype:
+            req.add_header('Content-Type', ctype)
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, json.loads(r.read() or b'{}') if 'json' in r.headers['Content-Type'] else r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read() or b'{}')
+
+    def test_page_and_meta(self):
+        code, page = self.call('/')
+        self.assertEqual(code, 200)
+        self.assertIn(b'<title>', page)
+        code, meta = self.call('/api/meta')
+        self.assertTrue(meta['live'] and meta['fake'])
+        self.assertIn('ETTh1', meta['datasets'])
+
+    def test_preview_and_jobs(self):
+        code, pv = self.call('/api/preview', {'cfg': CFG})
+        self.assertEqual(code, 200)
+        self.assertEqual(len(pv['runs']), 4)
+        self.assertTrue(pv['runs'][0]['cmd'].startswith('python -u run.py'))
+        code, err = self.call('/api/preview', {'cfg': cfg(tools=1)})
+        self.assertEqual(code, 400)
+        self.assertIn('形狀工具', err['error'])
+        code, job = self.call('/api/jobs', {'name': 'x', 'graph': '{}', 'cfg': CFG})
+        self.assertEqual(code, 201)
+        code, st = self.call('/api/state')
+        self.assertIn(job['id'], [j['id'] for j in st['jobs']])
+        self.assertNotIn('argv', st['jobs'][0]['runs'][0])
+        self.assertEqual(self.call(f'/api/jobs/{job["id"]}/pause', {})[0], 200)
+        self.assertTrue(self.sched.find(job['id'])['paused'])
+        self.assertEqual(self.call('/api/jobs/ffffffff/pause', {})[0], 404)
+        self.assertEqual(self.call('/api/scheduler', {'paused': True})[1], {'paused': True})
+        self.call('/api/scheduler', {'paused': False})
+        self.assertEqual(self.call(f'/api/jobs/{job["id"]}/delete', {})[0], 200)
+
+    def test_request_guards(self):
+        self.assertEqual(self.call('/api/jobs', {'cfg': CFG}, ctype='text/plain')[0], 400)  # no cross-site form posts
+        self.assertEqual(self.call('/api/meta', headers={'Host': 'evil.example'})[0], 403)
+        self.assertEqual(self.call('/api/forecast?job=zz&run=0')[0], 404)
+        self.assertEqual(self.call('/nope')[0], 404)
+
+
+if __name__ == '__main__':
+    unittest.main()

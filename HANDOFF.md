@@ -32,6 +32,7 @@
 | T5 | 彙整 P0 | `python scripts/dwt_vs_cnn/collect_results.py`，把 `results_dwt_vs_cnn/summary.md` 的內容貼到下方「最新結果」 | ⬜ |
 | T6 | P1：ETTm1/ETTm2 | `python scripts/dwt_vs_cnn/run_matrix.py --preset p1 --keep_going` | ⬜ |
 | T7 | P1 消融：plain（只去掉時間特徵）、無 norm 的 DWT、隨機初始化 CNN | `python scripts/dwt_vs_cnn/run_matrix.py --preset p1_ablation --keep_going` | ⬜ |
+| G1 | GUI 本機驗證（可與 T3 一起做） | `python gui/server.py --open`：在畫布接 DWT 範本 → 加入排程 → 確認排程器顯示 epoch 進度、loss 曲線、log；暫停排程時 `nvidia-smi` 看得到行程停住；完成後「預測檢視」讀得到 pred/true。另外用手機或縮窄視窗看一次版面 | ⬜ |
 | T8 | 再彙整、commit 結果 | 重跑 T5；commit `results_dwt_vs_cnn/` 與 `result_long_term_forecast.txt`（不要 commit `checkpoints/`） | ⬜ |
 
 規則：
@@ -43,6 +44,7 @@
 
 ## 待決事項
 
+- GUI（`gui/`）：排程器一次跑一個 run；形狀工具節點與各頻段不同 backbone 只能在畫布上設計，後端會拒絕排程（需要新的模型實作）。Windows 上「暫停排程」只會等目前的 run 結束。
 - 論文對照尚未完成（雲端讀不到論文），見 `doc/model_audit.md` 第四節。本地 agent 若能上網，可照該表逐一核對。
 - 報告的修正清單見 `doc/report_review.md`。
 

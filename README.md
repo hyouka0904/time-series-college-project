@@ -152,6 +152,17 @@ python scripts/dwt_vs_cnn/collect_results.py
 
 要跑的任務清單見 `HANDOFF.md`。
 
+### GUI：節點編輯器與實驗排程器
+
+```bash
+python gui/server.py --open      # http://127.0.0.1:8765，沒有 CUDA 時自動加 --no_use_gpu
+python gui/server.py --fake      # 不跑訓練，用模擬的 run 試介面
+```
+
+在畫布上拖元件、接線（形狀相同才接得上，接不上會建議插入的形狀工具），按「加入排程」。排程器一次跑一個 run，可以暫停、調整順序、看 loss 曲線與 log；結果比較、小波視覺化、預測檢視讀的是本機的結果檔與資料集。佇列存在 `gui_state/`，重開伺服器會接著排。直接用瀏覽器打開 `gui/static/index.html` 是示範模式（資料是模擬的）。
+
+形狀工具節點、各頻段不同 backbone 目前只能設計，還不能排程。
+
 ### 跑上游的範例腳本
 
 `scripts/<task>/` 底下的 `.sh` 寫死了 `CUDA_VISIBLE_DEVICES`（很多是 2～7，單 GPU 的機器會直接找不到卡），而且不能挑子集或改參數。用 `scripts/run_script.py` 包著跑，不必改腳本：
