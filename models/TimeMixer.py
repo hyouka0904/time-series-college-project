@@ -188,6 +188,10 @@ class Model(nn.Module):
 
     def __init__(self, configs):
         super(Model, self).__init__()
+        if configs.down_sampling_layers < 1 or configs.down_sampling_method not in ('avg', 'max', 'conv'):
+            # Past-decomposable mixing needs at least two scales (the paper uses 3 layers, window 2, avg).
+            raise ValueError('TimeMixer needs --down_sampling_layers >= 1, --down_sampling_window >= 2 and '
+                             '--down_sampling_method avg|max|conv (paper setting: 3, 2, avg)')
         self.configs = configs
         self.task_name = configs.task_name
         self.seq_len = configs.seq_len
@@ -299,7 +303,8 @@ class Model(nn.Module):
                                   padding_mode='circular',
                                   bias=False)
         else:
-            return x_enc, x_mark_enc
+            # no down-sampling (the run.py default): a single scale, still as lists
+            return [x_enc], ([x_mark_enc] if x_mark_enc is not None else None)
         # B,T,C -> B,C,T
         x_enc = x_enc.permute(0, 2, 1)
 

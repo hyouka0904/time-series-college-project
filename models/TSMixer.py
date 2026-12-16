@@ -1,3 +1,4 @@
+import torch
 import torch.nn as nn
 
 
@@ -36,14 +37,24 @@ class Model(nn.Module):
                                     for _ in range(configs.e_layers)])
         self.pred_len = configs.pred_len
         self.projection = nn.Linear(configs.seq_len, configs.pred_len)
+        # The TSMixer paper applies reversible instance normalisation (RevIN) around the model.
+        # --use_norm 0 restores the earlier TSLib behaviour without it.
+        self.use_norm = bool(getattr(configs, 'use_norm', 1))
 
     def forecast(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask=None):
+        if self.use_norm:
+            means = x_enc.mean(1, keepdim=True).detach()
+            x_enc = x_enc - means
+            stdev = torch.sqrt(torch.var(x_enc, dim=1, keepdim=True, unbiased=False) + 1e-5)
+            x_enc = x_enc / stdev
 
         # x: [B, L, D]
         for i in range(self.layer):
             x_enc = self.model[i](x_enc)
         enc_out = self.projection(x_enc.transpose(1, 2)).transpose(1, 2)
 
+        if self.use_norm:
+            enc_out = enc_out * stdev + means
         return enc_out
 
     def forward(self, x_enc, x_mark_enc, x_dec, x_mark_dec, mask=None):

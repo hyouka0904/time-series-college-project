@@ -113,8 +113,10 @@ class Encoder(nn.Module):
                          normalize_before=False) for _ in range(configs.e_layers)
         ])  # naive pyramid attention
 
+        # DataEmbedding(c_in, d_model, embed_type, freq, dropout): passing dropout as the third
+        # argument made it the embed type, so timeF marks were cast to integer indices (all 0).
         self.enc_embedding = DataEmbedding(
-            configs.enc_in, configs.d_model, configs.dropout)
+            configs.enc_in, configs.d_model, configs.embed, configs.freq, configs.dropout)
         self.conv_layers = Bottleneck_Construct(
             configs.d_model, window_size, d_bottleneck)
 

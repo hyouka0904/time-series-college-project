@@ -96,7 +96,7 @@ class ProbAttention(nn.Module):
         K_sample = K_expand[:, :, torch.arange(
             L_Q).unsqueeze(1), index_sample, :]
         Q_K_sample = torch.matmul(
-            Q.unsqueeze(-2), K_sample.transpose(-2, -1)).squeeze()
+            Q.unsqueeze(-2), K_sample.transpose(-2, -1)).squeeze(-2)  # a bare squeeze() also drops B or H of size 1
 
         # find the Top_k query with sparisty measurement
         M = Q_K_sample.max(-1)[0] - torch.div(Q_K_sample.sum(-1), L_K)
@@ -173,7 +173,9 @@ class ProbAttention(nn.Module):
         context, attn = self._update_context(
             context, values, scores_top, index, L_Q, attn_mask)
 
-        return context.contiguous(), attn
+        # [B, H, L, D] -> [B, L, H, D], the layout FullAttention returns; without this,
+        # AttentionLayer's view(B, L, -1) interleaved heads and time steps.
+        return context.transpose(1, 2).contiguous(), attn
 
 
 class AttentionLayer(nn.Module):
