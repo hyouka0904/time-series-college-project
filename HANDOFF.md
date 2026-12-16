@@ -36,7 +36,7 @@
 |---|---|---|---|
 | T1 | 單元測試 | `python tests/test_multires.py`（應印出 9 行 `ok`）；`python -m pytest -q tests/test_graph.py tests/test_graph_spec.py tests/test_gui.py tests/test_collect.py tests/test_run_script.py` | ✅ 9 ok；pytest 48 passed（2026-12-16） |
 | T2 | 資料集 | 放到 `./dataset/`（本機沒有的檔案，TSLib 會改從 huggingface.co 下載）。確認這些檔案都在：`ETT-small/ETTh1.csv ETTh2.csv ETTm1.csv ETTm2.csv`、`exchange_rate/exchange_rate.csv`、`weather/weather.csv`、`illness/national_illness.csv` | ✅ `scripts/fetch_replay.py` 下載並驗證 |
-| T3 | 計時 | `python scripts/dwt_vs_cnn/run_matrix.py --datasets ETTh1 --pred_lens 96 --seeds 2021`，共 20 個 run。記下每個 backbone × 變體的耗時，估算 T4 的總時數，寫在下方「計時結果」 | 🔄 執行中 |
+| T3 | 計時 | `python scripts/dwt_vs_cnn/run_matrix.py --datasets ETTh1 --pred_lens 96 --seeds 2021`，共 20 個 run。記下每個 backbone × 變體的耗時，估算 T4 的總時數，寫在下方「計時結果」 | ✅ 20/20（iTransformer_cnn 先因 in-place 錯誤失敗，414a5c2 修正後補跑）；P0 估 5～11 天，見下方 |
 | T4 | **P0 主實驗**（1200 runs） | `python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --keep_going` | ⬜ |
 | T5a | 頻率特性 | `python scripts/dwt_vs_cnn/spectral_stats.py` | ⬜ |
 | T5 | 彙整 P0 | `python scripts/dwt_vs_cnn/collect_results.py`，把 `results_dwt_vs_cnn/summary.md` 貼到下方「最新結果」 | ⬜ |
@@ -75,7 +75,19 @@
 
 ## 計時結果（T3 填寫）
 
-（空）
+2026-12-16，GTX 1660 Ti，ETTh1 96→96，seed 2021，batch 32。單一 seed，只看耗時，**MSE 不能當結論**。
+
+| backbone | base | norm | dwt | cnn | 4 變體合計 |
+|---|---|---|---|---|---|
+| DLinear | 19 s / 0.396 | 20 s / 0.399 | 29 s / 0.414 | 30 s / 0.407 | 98 s |
+| TSMixer | 27 s / 0.422 | 30 s / 0.422 | 44 s / 0.452 | 48 s / 0.452 | 149 s |
+| Transformer | 162 s / 0.880 | 228 s / 0.548 | 359 s / 0.472 | 416 s / 0.525 | 1165 s |
+| Autoformer | 314 s / 0.519 | 392 s / 0.574 | 508 s / 0.532 | 393 s / 0.494 | 1607 s |
+| iTransformer | 35 s / 0.386 | 31 s / 0.382 | 49 s / 0.389 | （與 paper_checks 並行補跑）/ 0.396 | ≈164 s |
+
+格式：耗時 / 測試 MSE。TSMixer 的 base 與 norm 幾乎相同，符合預期（base 已帶 RevIN）。
+
+**P0 估計（1180 個 run）**：每個 seed 約 61 小時，3 個 seed 約 184 小時 ≈ 7.7 天（誤差範圍 5～11 天）。推估方式：以上表為基準，乘上各資料集訓練視窗數相對 ETTh1 的比例（ETTh2 1、Exchange 0.6、Weather 4.4、ILI 0.08；iTransformer 在 Weather 有 21 個 token 另外加權），再乘上預測長度的成本（Transformer/Autoformer 的 decoder 長度 label+pred 隨 pred_len 變長，96/192/336/720 約 1/1.6/2.5/5；其他約 1/1.1/1.3/1.8）。Transformer 與 Autoformer 占 90%。pred_len 720 在 6 GiB 上可能 OOM，需要整組改 batch 16，會更久。
 
 ## 失敗的 run（T4、T6、T7 填寫）
 
