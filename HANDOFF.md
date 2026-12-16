@@ -12,6 +12,8 @@
 
 ## 已修的 bug（修正前的結果受影響）
 
+模型層面的審查與修正（Pyraformer、ProbAttention/Informer、TimeMixer、TSMixer）見 `doc/model_audit.md`。**TSMixer 現在預設帶 RevIN（論文設定）**，所以 TSMixer 的 `base` 已經有正規化；舊報告的 TSMixer baseline 沒有。
+
 1. `features=MS` 時反正規化用了全部通道的 mean/std，輸出形狀變成 `[B, pred, enc_in]` 而不是 `[B, pred, 1]`（不報錯，靜默錯誤）。
 2. `label_len` 大於子頻帶長度時（例如 ILI `seq_len=36, label_len=36`）decoder 輸入建立失敗。
 3. wavelet / level 寫死在程式裡（`db2`, 1），現在可用 `--wavelet`、`--dwt_level` 調整。
@@ -23,7 +25,7 @@
 |---|---|---|---|
 | T0 | 環境：裝依賴、確認 GPU | `pip install -r requirements.txt`；`python -c "import torch;print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"` | ⬜ |
 | T1 | 單元測試 | `python tests/test_multires.py`（應印出 9 行 `ok`） | ⬜ |
-| T2 | 資料集 | 下載 TSLib 資料到 `./dataset/`，確認存在：`ETT-small/ETTh1.csv ETTh2.csv ETTm1.csv ETTm2.csv`、`exchange_rate/exchange_rate.csv`、`weather/weather.csv`、`illness/national_illness.csv` | ⬜ |
+| T2 | 資料集 | 下載 TSLib 資料到 `./dataset/`（本機沒有的檔案，TSLib 會改從 huggingface.co 下載），確認存在：`ETT-small/ETTh1.csv ETTh2.csv ETTm1.csv ETTm2.csv`、`exchange_rate/exchange_rate.csv`、`weather/weather.csv`、`illness/national_illness.csv` | ⬜ |
 | T3 | 計時 | `python scripts/dwt_vs_cnn/run_matrix.py --datasets ETTh1 --pred_lens 96 --seeds 2021` → 20 個 run，記下每個 backbone × 變體的耗時，估算 T4 總時數並寫在下方 | ⬜ |
 | T4 | **P0 主實驗**（1200 runs） | `python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --keep_going` | ⬜ |
 | T5a | 頻率特性 | `python scripts/dwt_vs_cnn/spectral_stats.py`（需要 T2 的資料） | ⬜ |
@@ -40,6 +42,9 @@
 - `checkpoints/` 很大，跑完 T5 後可刪除。
 
 ## 待決事項
+
+- 論文對照尚未完成（雲端讀不到論文），見 `doc/model_audit.md` 第四節。本地 agent 若能上網，可照該表逐一核對。
+- 報告的修正清單見 `doc/report_review.md`。
 
 - 報告寫 batch 128 / patience 5，但舊腳本實際用 TSLib 預設 batch 32 / patience 3。本矩陣沿用舊腳本的實際值；若要對齊報告，需使用者決定。
 - Docker：`Dockerfile` 的 `PYTHONPATH=/workspace/Time-Series-Library` 與實際路徑 `/workspace` 不符（目前不影響，因為從 repo 根目錄執行）。
