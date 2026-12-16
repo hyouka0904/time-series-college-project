@@ -152,6 +152,22 @@ python scripts/dwt_vs_cnn/collect_results.py
 
 要跑的任務清單見 `HANDOFF.md`。
 
+### 跑上游的範例腳本
+
+`scripts/<task>/` 底下的 `.sh` 寫死了 `CUDA_VISIBLE_DEVICES`（很多是 2～7，單 GPU 的機器會直接找不到卡），而且不能挑子集或改參數。用 `scripts/run_script.py` 包著跑，不必改腳本：
+
+```bash
+# 列出腳本會跑哪些 run（可以給檔案、資料夾或 glob）
+python scripts/run_script.py scripts/long_term_forecast/ETT_script --list
+# 只跑 PatchTST 的 pred_len 96、改 epoch 數、跳過 result_*.txt 已有的、失敗繼續、每個 run 存 log
+python scripts/run_script.py 'scripts/long_term_forecast/*/PatchTST*.sh' --pred_len 96 \
+    --set train_epochs=3 --skip_done --keep_going --log_dir logs/scripts
+# 只印出指令；--gpu 1 指定卡，--cpu 強制 CPU（找不到 GPU 時會自動改用 CPU）
+python scripts/run_script.py scripts/long_term_forecast/ILI_script/Autoformer.sh --dry_run
+```
+
+其他選項：`--only <model_id 正規式>`、`--model`、`--unset <參數>`、`--keep_script_gpu`（照腳本原本的 GPU 編號）。
+
 ### Inspect the project structure:
 
 ```

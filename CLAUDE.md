@@ -18,6 +18,7 @@ pip install -r requirements.txt            # PyTorch itself: see README (cu132 b
 pip install -r requirements-tsfm.txt       # only for upstream zero-shot TSFMs (Chronos, TimesFM, ...)
 
 python tests/test_multires.py              # DWT/CNN wrapper tests, CPU, ~1 min
+python tests/test_run_script.py            # script launcher parsing
 python -m pytest tests/test_multires.py -k cnn   # one test / a subset
 
 # one run (add --no_use_gpu on a machine without CUDA)
@@ -29,6 +30,10 @@ python -u run.py --task_name long_term_forecast --is_training 1 \
 python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --dry_run   # list the experiment matrix
 python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --keep_going
 python scripts/dwt_vs_cnn/collect_results.py                    # -> results_dwt_vs_cnn/
+
+# upstream example scripts: list / filter / override without editing the .sh files
+python scripts/run_script.py scripts/long_term_forecast/ETT_script --list
+python scripts/run_script.py scripts/long_term_forecast/ETT_script/DLinear_ETTh1.sh --pred_len 96 --set train_epochs=1 --dry_run
 ```
 
 No linter or CI is configured. Datasets go in `./dataset/` (not in git; download links in README).
