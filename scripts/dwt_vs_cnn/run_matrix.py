@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""
+Run the DWT vs CNN experiment matrix: dataset x pred_len x backbone x variant x seed.
+
+Variants
+  base        the backbone alone (TSLib default)
+  norm        DWT wrapper with --dwt_no_decomp 1: instance norm + one branch, no transform
+              (separates "the wrapper's normalisation" from "the wavelet")
+  dwt         instance norm + db2 one-level DWT + two branches
+  dwt_nonorm  DWT without the wrapper's normalisation
+  cnn         instance norm + learnable two-branch filters, db2 initialisation
+  cnn_rand    as cnn, random initialisation
+
+Every run gets model_id = <dataset>_<seq>_<pred>_<backbone>_<variant>_s<seed>, which
+collect_results.py parses. Runs already in result_long_term_forecast.txt are skipped.
+
+Examples
+  python scripts/dwt_vs_cnn/run_matrix.py --dry_run
+  python scripts/dwt_vs_cnn/run_matrix.py --datasets ETTh1 --backbones DLinear --variants base norm dwt cnn --seeds 2021
+  python scripts/dwt_vs_cnn/run_matrix.py --preset p0
+"""
+import argparse
+import itertools
+import os
+import subprocess
+import sys
+
+DATASETS = {
+    #           root, file, --data, channels, seq_len, label_len, pred_lens
+    'ETTh1':    ('./dataset/ETT-small/', 'ETTh1.csv', 'ETTh1', 7, 96, 48, [96, 192, 336, 720]),
+    'ETTh2':    ('./dataset/ETT-small/', 'ETTh2.csv', 'ETTh2', 7, 96, 48, [96, 192, 336, 720]),
+    'ETTm1':    ('./dataset/ETT-small/', 'ETTm1.csv', 'ETTm1', 7, 96, 48, [96, 192, 336, 720]),
+    'ETTm2':    ('./dataset/ETT-small/', 'ETTm2.csv', 'ETTm2', 7, 96, 48, [96, 192, 336, 720]),
+    'Exchange': ('./dataset/exchange_rate/', 'exchange_rate.csv', 'custom', 8, 96, 48, [96, 192, 336, 720]),
+    'Weather':  ('./dataset/weather/', 'weather.csv', 'custom', 21, 96, 48, [96, 192, 336, 720]),
+    'ILI':      ('./dataset/illness/', 'national_illness.csv', 'custom', 7, 36, 18, [24, 36, 48, 60]),
+    'ECL':      ('./dataset/electricity/', 'electricity.csv', 'custom', 321, 96, 48, [96, 192, 336, 720]),
+    'Traffic':  ('./dataset/traffic/', 'traffic.csv', 'custom', 862, 96, 48, [96, 192, 336, 720]),
+}
+BACKBONES = ['DLinear', 'TSMixer', 'Transformer', 'Autoformer', 'iTransformer']
+VARIANTS = {
+    'base':       None,
+    'norm':       ['--model', 'DWT', '--dwt_no_decomp', '1'],
+    'dwt':        ['--model', 'DWT'],
+    'dwt_nonorm': ['--model', 'DWT', '--mr_norm', '0'],
+    'cnn':        ['--model', 'CNN', '--cnn_init', 'db2'],
+    'cnn_rand':   ['--model', 'CNN', '--cnn_init', 'random'],
+}
+PRESETS = {
+    # P0: the minimum needed to answer "is it the wavelet or the normalisation?"
+    'p0': dict(datasets=['ETTh1', 'ETTh2', 'Exchange', 'Weather', 'ILI'], backbones=BACKBONES,
+               variants=['base', 'norm', 'dwt', 'cnn'], seeds=[2021, 2022, 2023]),
+    # P1: the remaining ETT sets and the extra ablations
+    'p1': dict(datasets=['ETTm1', 'ETTm2'], backbones=BACKBONES,
+               variants=['base', 'norm', 'dwt', 'cnn'], seeds=[2021, 2022, 2023]),
+    'p1_ablation': dict(datasets=['ETTh1', 'ETTh2', 'Exchange', 'Weather', 'ILI'], backbones=BACKBONES,
+                        variants=['dwt_nonorm', 'cnn_rand'], seeds=[2021, 2022, 2023]),
+}
+
+
+def done_ids(result_file):
+    if not os.path.exists(result_file):
+        return set()
+    with open(result_file, encoding='utf-8', errors='ignore') as f:
+        return {line.strip() for line in f if line.startswith('long_term_forecast_')}
+
+
+def build_cmd(ds, pl, bb, var, seed, a):
+    root, file, data, ch, sl, ll, _ = DATASETS[ds]
+    model_id = f'{ds}_{sl}_{pl}_{bb}_{var}_s{seed}'
+    cmd = [sys.executable, '-u', 'run.py', '--task_name', 'long_term_forecast', '--is_training', '1',
+           '--root_path', root, '--data_path', file, '--data', data, '--features', 'M',
+           '--model_id', model_id, '--seq_len', str(sl), '--label_len', str(ll), '--pred_len', str(pl),
+           '--enc_in', str(ch), '--dec_in', str(ch), '--c_out', str(ch),
+           '--e_layers', '2', '--d_layers', '1', '--factor', '3',
+           '--batch_size', str(a.batch_size), '--train_epochs', str(a.train_epochs),
+           '--patience', str(a.patience), '--learning_rate', str(a.learning_rate),
+           '--seed', str(seed), '--des', 'Exp', '--itr', '1', '--num_workers', str(a.num_workers)]
+    extra = VARIANTS[var]
+    cmd += ['--model', bb] if extra is None else extra + ['--backbone_model', bb]
+    if a.no_gpu:
+        cmd.append('--no_use_gpu')
+    return model_id, cmd
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument('--preset', choices=sorted(PRESETS))
+    p.add_argument('--datasets', nargs='+', default=['ETTh1'])
+    p.add_argument('--backbones', nargs='+', default=BACKBONES)
+    p.add_argument('--variants', nargs='+', default=['base', 'norm', 'dwt', 'cnn'], choices=list(VARIANTS))
+    p.add_argument('--pred_lens', nargs='+', type=int, help='default: the dataset standard four')
+    p.add_argument('--seeds', nargs='+', type=int, default=[2021])
+    p.add_argument('--batch_size', type=int, default=32)
+    p.add_argument('--train_epochs', type=int, default=10)
+    p.add_argument('--patience', type=int, default=3)
+    p.add_argument('--learning_rate', type=float, default=1e-4)
+    p.add_argument('--num_workers', type=int, default=4)
+    p.add_argument('--no_gpu', action='store_true')
+    p.add_argument('--dry_run', action='store_true')
+    p.add_argument('--keep_going', action='store_true', help='continue after a failed run')
+    p.add_argument('--result_file', default='result_long_term_forecast.txt')
+    a = p.parse_args()
+    if a.preset:
+        for k, v in PRESETS[a.preset].items():
+            setattr(a, k, v)
+
+    finished = done_ids(a.result_file)
+    jobs = []
+    for ds, bb, var, seed in itertools.product(a.datasets, a.backbones, a.variants, a.seeds):
+        for pl in (a.pred_lens or DATASETS[ds][6]):
+            model_id, cmd = build_cmd(ds, pl, bb, var, seed, a)
+            if any(s.startswith(f'long_term_forecast_{model_id}_') for s in finished):
+                continue
+            jobs.append((model_id, cmd))
+
+    print(f'{len(jobs)} runs to do')
+    failed = []
+    for i, (model_id, cmd) in enumerate(jobs, 1):
+        print(f'[{i}/{len(jobs)}] {model_id}', flush=True)
+        if a.dry_run:
+            print('  ' + ' '.join(cmd))
+            continue
+        r = subprocess.run(cmd)
+        if r.returncode:
+            failed.append(model_id)
+            if not a.keep_going:
+                sys.exit(f'failed: {model_id}')
+    if failed:
+        print('failed runs:\n  ' + '\n  '.join(failed))
+
+
+if __name__ == '__main__':
+    main()
