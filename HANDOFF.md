@@ -6,13 +6,14 @@
 
 ## 現況（2026-12-16）
 
-- `main` = `claude/happy-pasteur-wxss9e` = commit c03cb76：專題分支 `dwt_versus_cnn_preprocessing` 加上上游 thuml/Time-Series-Library main（已合併），再加上以下專題程式碼。
+- 工作分支 `claude`（從 `main` 579051b 開出，Claude 的工作都在這裡，`main` 由使用者合併）。`main` = 專題分支 `dwt_versus_cnn_preprocessing` + 上游 thuml/Time-Series-Library main + 以下專題程式碼 + codex 的模型審查與論文重跑（579051b）。舊的 `claude/happy-pasteur-wxss9e` 已併入 `main` 並刪除。
+- 本機：GTX 1660 Ti 6 GiB。
 - 專題程式碼：
   - `models/DWT.py`（已修 bug）、`models/CNN.py`（可學習雙分支濾波器）、`layers/MultiRes_Branch.py`；
   - `scripts/dwt_vs_cnn/`：`run_matrix.py`（實驗矩陣）、`collect_results.py`（彙整與檢定）、`spectral_stats.py`（頻譜統計）；
   - `gui/`：節點編輯器與實驗排程器；`models/Graph.py` 加 `layers/graph_spec.py`，可以執行 GUI 畫的任意圖（形狀工具、各頻段不同 backbone）；
   - `scripts/run_script.py`：不用改 .sh 就能跑上游的範例腳本。
-- 雲端只在 CPU 和合成資料上驗證過：所有單元測試、GUI 測試、run.py 端到端都能跑。**真實資料集與 GPU 都還沒跑過。**
+- 資料集齊全（`python scripts/fetch_replay.py`，SHA-256 記在 `scripts/replay_data.json`）。GPU 上已跑過 codex 的論文重跑和 T3。
 - 114 上專題報告的數字是用修正前的程式碼跑的，**不可與新結果混用**。
 
 ## 已修的 bug（修正前的結果受影響）
@@ -25,15 +26,17 @@
 4. `run.py` 的 `--seed` 從來沒生效（永遠用 2021），現在會套用。
 5. CNN 從 db2 初始化但 kernel 不是 4 時，建模型會崩潰；現在 GUI 會先擋下。
 
+模型層（2026-12-16 補充審查，`claude` 分支 9b79b9e；見 `doc/model_audit.md` 第四節）：PatchTST 補上論文的可學習位置編碼與層內 BatchNorm；FEDformer 的 Wavelets 版本原本無法從命令列啟用，modes/L 改為論文的 64/3；WPMixer 補上論文的兩層 RevIN（帶仿射參數）和 SmoothL1；TiDE 的殘差區塊原本共用權重。**這些模型在此之前的分數（含 `doc/reproduction.md` 的 PatchTST、WPMixer、FEDformer）都是舊程式跑的。** 專題的五個 backbone 不受影響。
+
 ## 任務清單
 
 ### 實驗
 
 | # | 任務 | 指令 / 做法 | 狀態 |
 |---|---|---|---|
-| T1 | 單元測試 | `python tests/test_multires.py`（應印出 9 行 `ok`）；`python -m pytest -q tests/test_graph.py tests/test_graph_spec.py tests/test_gui.py tests/test_collect.py tests/test_run_script.py` | ⬜ |
-| T2 | 資料集 | 放到 `./dataset/`（本機沒有的檔案，TSLib 會改從 huggingface.co 下載）。確認這些檔案都在：`ETT-small/ETTh1.csv ETTh2.csv ETTm1.csv ETTm2.csv`、`exchange_rate/exchange_rate.csv`、`weather/weather.csv`、`illness/national_illness.csv` | ⬜ |
-| T3 | 計時 | `python scripts/dwt_vs_cnn/run_matrix.py --datasets ETTh1 --pred_lens 96 --seeds 2021`，共 20 個 run。記下每個 backbone × 變體的耗時，估算 T4 的總時數，寫在下方「計時結果」 | ⬜ |
+| T1 | 單元測試 | `python tests/test_multires.py`（應印出 9 行 `ok`）；`python -m pytest -q tests/test_graph.py tests/test_graph_spec.py tests/test_gui.py tests/test_collect.py tests/test_run_script.py` | ✅ 9 ok；pytest 48 passed（2026-12-16） |
+| T2 | 資料集 | 放到 `./dataset/`（本機沒有的檔案，TSLib 會改從 huggingface.co 下載）。確認這些檔案都在：`ETT-small/ETTh1.csv ETTh2.csv ETTm1.csv ETTm2.csv`、`exchange_rate/exchange_rate.csv`、`weather/weather.csv`、`illness/national_illness.csv` | ✅ `scripts/fetch_replay.py` 下載並驗證 |
+| T3 | 計時 | `python scripts/dwt_vs_cnn/run_matrix.py --datasets ETTh1 --pred_lens 96 --seeds 2021`，共 20 個 run。記下每個 backbone × 變體的耗時，估算 T4 的總時數，寫在下方「計時結果」 | 🔄 執行中 |
 | T4 | **P0 主實驗**（1200 runs） | `python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --keep_going` | ⬜ |
 | T5a | 頻率特性 | `python scripts/dwt_vs_cnn/spectral_stats.py` | ⬜ |
 | T5 | 彙整 P0 | `python scripts/dwt_vs_cnn/collect_results.py`，把 `results_dwt_vs_cnn/summary.md` 貼到下方「最新結果」 | ⬜ |
@@ -52,7 +55,8 @@
 
 | # | 任務 | 做法 | 狀態 |
 |---|---|---|---|
-| G1 | GUI 本機驗證（可以和 T3 一起做） | `python gui/server.py --open`。在畫布接 DWT 範本 → 加入排程 → 確認排程器顯示 epoch 進度、loss 曲線和 log；暫停排程時用 `nvidia-smi` 確認行程停住；完成後「預測檢視」讀得到 pred/true。再排一個「每頻段不同 backbone」範本，確認是用 `--model Graph` 跑完。最後用手機或縮窄的視窗看一次版面 | ⬜ |
+| G1 | GUI 本機驗證（可以和 T3 一起做） | `python gui/server.py --open`。在畫布接 DWT 範本 → 加入排程 → 確認排程器顯示 epoch 進度、loss 曲線和 log；暫停單一實驗時用 `nvidia-smi` 確認行程結束、恢復後從頭重跑；完成後「預測檢視」讀得到 pred/true。再排一個「每頻段不同 backbone」範本，確認是用 `--model Graph` 跑完。最後用手機或縮窄的視窗看一次版面 | ⬜ |
+| G0 | 拔掉全域「暫停排程」 | Windows 沒有 SIGSTOP，行為不一致；只保留單一實驗的暫停 | ✅ e17ab73 |
 | G2 | GUI 產生的指令要帶 `--num_workers` | `gui/runs.py:build_runs` 沒有傳 `--num_workers`，所以會用 run.py 的預設 10，記憶體小的機器容易 OOM。改成和 `run_matrix.py` 一樣預設 4，在 `tests/test_gui.py` 補一個斷言，然後跑 `python -m pytest tests/test_gui.py` | ⬜ |
 | G3 | Graph 模型的 GPU 驗證 | 用 G1 排的 Graph job 確認在 GPU 上跑完、沒有裝置不一致的錯誤。Graph 的結果在 `collect_results.py` 裡是變體 `graph+g<雜湊>`，**不要**和 P0 主表混在一起 | ⬜ |
 
@@ -60,14 +64,15 @@
 
 | # | 任務 | 做法 | 狀態 |
 |---|---|---|---|
-| D1 | 論文對照 | `doc/model_audit.md` 第三節每個 ⬜ 的模型：讀上游 README 連結的論文（arXiv / OpenReview），和 `models/<名稱>.py` 比對架構、正規化、預設超參數。把 ⬜ 改成 ✅ 或 ❌，附差異說明；確定是 bug 的另外修並寫進第一節。先做專題會用到的五個 backbone（DLinear、TSMixer、Transformer、Autoformer、iTransformer）和 WPMixer | ⬜ |
-| D2 | 報告修正（不用等結果的部分） | 照 `doc/report_review.md` 的 B（方法描述與實際程式不一致）、C（引用）、D（用詞與寫作）改報告草稿。B 的 batch/patience 要先等使用者決定（見「待決事項」） | ⬜ |
+| D1 | 論文對照 | `doc/model_audit.md` 第三節每個 ⬜ 的模型：讀上游 README 連結的論文（arXiv / OpenReview），和 `models/<名稱>.py` 比對架構、正規化、預設超參數。把 ⬜ 改成 ✅ 或 ❌，附差異說明；確定是 bug 的另外修並寫進第一節。先做專題會用到的五個 backbone（DLinear、TSMixer、Transformer、Autoformer、iTransformer）和 WPMixer | 🔄 codex 完成第三節；Claude 補查出 4 個遺漏並修正（見上），`scripts/paper_checks.py` 的 22 個重跑排在 T3 之後；Crossformer、MICN 的 PDF 無法下載（OpenReview 403），需使用者提供 |
+| D2 | 報告修正（不用等結果的部分） | 照 `doc/report_review.md` 的 B（方法描述與實際程式不一致）、C（引用）、D（用詞與寫作）改報告草稿。B 的 batch/patience 要先等使用者決定（見「待決事項」） | ✅ 照實際值（batch 32、patience 3）改報告；B、C、D 全部完成，上傳為 Drive 的「專題_修正.docx」（原檔不動）。表 3.2 原檔沒有任何粗體，已刪掉「優於 baseline 者以粗體表示」；在 Word 裡按 F9 更新欄位不會改變編號 |
 | D3 | 報告修正（要等結果的部分） | T5 跑完後照 `doc/report_review.md` 的 A 改結論：小波的貢獻看 `dwt` 對 `norm`；表格報 3 個 seed 的平均±標準差和 Wilcoxon p 值；頻譜統計和 Spearman ρ；成本數據 | ⬜ |
 
 ## 待決事項（需要使用者決定）
 
-- 報告寫 batch 128 / patience 5，但舊腳本實際用 TSLib 預設的 batch 32 / patience 3。目前的實驗矩陣沿用舊腳本的實際值。要對齊報告就得所有變體一起重跑。
-- Windows 上「暫停排程」只會等目前的 run 結束（POSIX 才有 SIGSTOP）。
+- （已決定，2026-12-16）batch/patience：沿用實際值 32/3，改報告文字。
+- （已決定，2026-12-16）全域暫停：拔掉。
+- Crossformer、MICN 論文 PDF：OpenReview 擋自動下載，要請使用者下載後放到本機，才能逐式核對。
 
 ## 計時結果（T3 填寫）
 

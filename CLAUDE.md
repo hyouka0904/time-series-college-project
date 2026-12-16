@@ -48,6 +48,7 @@ python scripts/run_script.py scripts/long_term_forecast/ETT_script/DLinear_ETTh1
 python scripts/fetch_replay.py [--weights] [--verify-only]
 python scripts/reproduce.py --only <task|model>     # one benchmark per upstream task, logs under results/replay
 python scripts/score_replays.py                     # results/ -> doc/reproduction.md, doc/scores.csv
+python scripts/paper_checks.py [--cases <prefix>] [--summary]   # extra paper checks -> results/paper_checks/, doc/paper_checks.md
 ```
 
 CI: `.github/workflows/gui.yml` runs the GUI and graph-spec tests only (no linter, no model tests in CI). Datasets go in `./dataset/` (not in git; download links in README).
@@ -80,5 +81,6 @@ Flow: `run.py` parses every argument (one flat argparse namespace shared by all 
 - `run.py`'s parser is `build_parser()` (tests import it). `--num_workers` defaults to 10; `run_matrix.py` passes 4, `reproduce.py` 0, `gui/runs.py:build_runs` none yet (HANDOFF G2).
 - TSMixer now applies RevIN by default (`--use_norm 1`, paper setting), so its `base` variant is already normalised; old reports' TSMixer baseline was not. Checkpoints from before the audit fixes (TSMixer, FreTS, FEDformer, Koopa, TimeFilter, ...) must be retrained.
 - Local machine: GTX 1660 Ti, 6 GiB. Large batches OOM (WPMixer ran at 64 instead of 256); the HANDOFF rule is to change batch size for every variant of a comparison together.
+- Paper-faithful defaults with an opt-out flag: PatchTST `--patchtst_paper`, WPMixer `--wp_revin`, TSMixer `--use_norm`; FEDformer-w needs `--fed_version Wavelets`. See `doc/model_audit.md` section 4.
 - `--use_gpu` defaults to on and `Exp_Basic` then asks for CUDA even when none exists; pass `--no_use_gpu` on CPU machines.
 - The `Dockerfile` sets `PYTHONPATH=/workspace/Time-Series-Library`, but the repo is copied to `/workspace`; run from the repo root.
