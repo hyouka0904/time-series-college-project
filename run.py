@@ -115,7 +115,7 @@ if __name__ == '__main__':
 
     # Augmentation
     parser.add_argument('--augmentation_ratio', type=int, default=0, help="How many times to augment")
-    parser.add_argument('--seed', type=int, default=2, help="Randomization seed")
+    parser.add_argument('--seed', type=int, default=2021, help="Randomization seed")
     parser.add_argument('--jitter', default=False, action="store_true", help="Jitter preset augmentation")
     parser.add_argument('--scaling', default=False, action="store_true", help="Scaling preset augmentation")
     parser.add_argument('--permutation', default=False, action="store_true",
@@ -158,9 +158,23 @@ if __name__ == '__main__':
 
     # DWT
     parser.add_argument('--backbone_model', type=str, default='DLinear',
-                        help='model backbone for DWT branches, e.g., DLinear, TSMixer, Transformer, etc.')
+                        help='model backbone for DWT/CNN branches, e.g., DLinear, TSMixer, Transformer, etc.')
+    parser.add_argument('--wavelet', type=str, default='db2', help='DWT: wavelet name (pywt)')
+    parser.add_argument('--dwt_level', type=int, default=1, help='DWT: decomposition level')
+    parser.add_argument('--dwt_no_decomp', type=int, default=0,
+                        help='DWT ablation: 1 = same wrapper without the transform (norm + one branch)')
+    parser.add_argument('--mr_norm', type=int, default=1,
+                        help='DWT/CNN: instance normalisation around the wrapper; 1 on, 0 off')
+    # CNN (learnable filter bank)
+    parser.add_argument('--cnn_kernel', type=int, default=4, help='CNN: even filter length')
+    parser.add_argument('--cnn_init', type=str, default='db2', help="CNN: filter init, a wavelet name or 'random'")
+    parser.add_argument('--cnn_freeze', type=int, default=0, help='CNN: 1 = keep the filters fixed')
 
     args = parser.parse_args()
+    if args.seed != fix_seed:
+        random.seed(args.seed)
+        torch.manual_seed(args.seed)
+        np.random.seed(args.seed)
     if torch.cuda.is_available() and args.use_gpu:
         args.device = torch.device('cuda:{}'.format(args.gpu))
         print('Using GPU')
