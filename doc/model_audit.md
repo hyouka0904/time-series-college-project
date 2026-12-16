@@ -85,6 +85,8 @@
 
 Crossformer、MICN 的 PDF 由使用者手動下載（OpenReview 擋自動下載）後核對。MICN 其餘部分（多尺度混合分解、下採樣卷積 stride = kernel = i、等距卷積、轉置卷積、Conv2d 合併、截取）與論文和作者程式一致；Crossformer 的 TSA（含 router）、segment merging、階層式解碼與各層預測相加一致。
 
+**修正後重跑**（2026-12-17，單一 seed，[paper_checks.md](paper_checks.md)）：PatchTST（+0.003）、MICN 兩種模式（+0.002～+0.005）、FEDformer-f 96～336（±0.005）幾乎等於論文；Autoformer ETTm2 四個長度 −0.029～+0.026、Transformer 兩組平均 ±6%、WPMixer +0.012（batch 64，論文 256）在單次執行的誤差範圍內。差最多的是 Crossformer 672→288（+0.033 / +0.040），只跑一次，暫不視為實作問題。FEDformer-w 四個長度與 FEDformer-f 720 因 OOM 失敗（當時 GPU 上另有一個 1.6 GiB 的程式），待 GPU 空出後以同一 batch 32 重跑。
+
 ## 任務支援及限制
 
 [跨任務測試](../tests/test_model_tasks.py)檢查輸出形狀、有限值與反向傳播。以下記錄目前封裝的限制。
