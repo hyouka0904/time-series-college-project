@@ -55,7 +55,7 @@ PW_CHROMIUM=/usr/bin/google-chrome TSLIB_REAL_GUI=1 OMP_NUM_THREADS=2 python -m 
 python gui/server.py --open
 ```
 
-若未安裝 Chrome，先執行 `python -m playwright install chromium` 並省略 `PW_CHROMIUM`。瀏覽器測試使用模擬訓練，檢查連線、預覽、排程、loss、錯誤修正、Graph、離線展示和窄螢幕。真實測試使用獨立暫存目錄，經由本機 HTTP 執行 DLinear 一個 epoch，檢查暫停佇列、日誌、預測、真值與摘要。另一次實機測試確認 Linux 在全域暫停時顯示 T (stopped)，恢復後完成。沒有驗證 Windows 或實體手機。
+若未安裝 Chrome，先執行 `python -m playwright install chromium` 並省略 `PW_CHROMIUM`。瀏覽器測試使用模擬訓練，檢查連線、預覽、排程、loss、錯誤修正、Graph、離線展示和窄螢幕。真實測試使用獨立暫存目錄，經由本機 HTTP 執行 DLinear 一個 epoch，檢查暫停實驗、日誌、預測、真值與摘要。（全域暫停後來已移除，改用單一實驗的暫停。）沒有驗證 Windows 或實體手機。
 
 ## 本次驗收
 

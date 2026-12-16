@@ -26,7 +26,7 @@ class Scheduler:
         self.graph_dir = os.path.join(state_dir, 'graphs')  # specs for models/Graph.py
         os.makedirs(self.log_dir, exist_ok=True)
         self.lock = threading.RLock()
-        self.jobs, self.paused = [], False
+        self.jobs = []
         self.proc = self.cur = None      # running process and (job, run) dicts
         self._stop = threading.Event()
         self._load()
@@ -44,7 +44,7 @@ class Scheduler:
             return
         with open(self._state_file, encoding='utf-8') as f:
             d = json.load(f)
-        self.jobs, self.paused = d.get('jobs', []), d.get('paused', False)
+        self.jobs = d.get('jobs', [])
         for j in self.jobs:
             for r in j['runs']:
                 if r['st'] == 'run':
@@ -53,7 +53,7 @@ class Scheduler:
     def _save(self):
         tmp = self._state_file + '.tmp'
         with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump({'jobs': self.jobs, 'paused': self.paused}, f, ensure_ascii=False)
+            json.dump({'jobs': self.jobs}, f, ensure_ascii=False)
         os.replace(tmp, self._state_file)
 
     # ---------- queries ----------
@@ -64,8 +64,7 @@ class Scheduler:
             cur = None
             if self.cur:
                 cur = {'job': self.cur[0]['id'], 'run': self.cur[0]['runs'].index(self.cur[1])}
-            return {'jobs': jobs, 'paused': self.paused, 'current': cur,
-                    'pause_mode': 'signal' if POSIX else 'between_runs'}
+            return {'jobs': jobs, 'current': cur}
 
     def find(self, job_id):
         for j in self.jobs:
@@ -96,13 +95,6 @@ class Scheduler:
             self.jobs.append(job)
             self._save()
         return job
-
-    def set_paused(self, paused):
-        with self.lock:
-            self.paused = bool(paused)
-            if self.proc and POSIX:
-                self._signal(signal.SIGSTOP if self.paused else signal.SIGCONT)
-            self._save()
 
     def pause_job(self, job_id, paused=True):
         with self.lock:
@@ -154,7 +146,7 @@ class Scheduler:
     def step(self):
         """Start the next run if nothing is running. Returns True when one was started."""
         with self.lock:
-            if self.proc or self.paused:
+            if self.proc:
                 return False
             nxt = self._next()
             if not nxt:
@@ -254,11 +246,7 @@ class Scheduler:
     def _kill(self):
         """Stop the current run; it goes back to waiting and restarts from scratch later."""
         proc, (_, run) = self.proc, self.cur
-        if POSIX:
-            self._signal(signal.SIGCONT)
-            self._signal(signal.SIGTERM)
-        else:
-            proc.terminate()
+        self._signal(signal.SIGTERM)
         self._reset(run)
         self.proc = self.cur = None
         threading.Thread(target=self._reap, args=(proc,), daemon=True).start()

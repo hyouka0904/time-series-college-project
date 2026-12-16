@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Fork of [thuml/Time-Series-Library](https://github.com/thuml/Time-Series-Library) (TSLib), used for a college project: does putting a DWT (or a learnable CNN filter bank) in front of a forecasting backbone help, and how much of the gain is just instance normalisation? `HANDOFF.md` has the experiment task list and its current status; `README.md` (Chinese) has the environment notes.
+Fork of [thuml/Time-Series-Library](https://github.com/thuml/Time-Series-Library) (TSLib), used for a college project: does putting a DWT (or a learnable CNN filter bank) in front of a forecasting backbone help, and how much of the gain is just instance normalisation? `HANDOFF.md` has the experiment task list and its current status; `README.md` (Chinese) has the environment notes. `doc/model_audit.md` (bug fixes and paper comparison for every upstream model), `doc/reproduction.md` + `doc/scores.csv` (local scores vs papers) and `doc/replay_guide.md` (how those were produced) cover the upstream models.
 
 ## Working rules
 
@@ -16,12 +16,17 @@ Fork of [thuml/Time-Series-Library](https://github.com/thuml/Time-Series-Library
 ```bash
 pip install -r requirements.txt            # PyTorch itself: see README (cu132 build for RTX 50xx)
 pip install -r requirements-tsfm.txt       # only for upstream zero-shot TSFMs (Chronos, TimesFM, ...)
+# Moirai / Sundial / TimeMoE need older torch, numpy, transformers: separate venv .venv/moirai with requirements-moirai.txt
 
 python tests/test_multires.py              # DWT/CNN wrapper tests, CPU, ~1 min
 python tests/test_run_script.py            # script launcher parsing
 python -m pytest tests/test_gui.py tests/test_gui_browser.py   # GUI backend + browser (needs playwright)
 python -m pytest tests/test_graph_spec.py tests/test_graph.py   # graph specs (no torch) / Graph model
 python -m pytest tests/test_multires.py -k cnn   # one test / a subset
+python -m pytest tests/test_paper_models.py tests/test_model_tasks.py   # model equations; every task head forward/backward (CPU)
+python -m pytest tests/test_collect.py tests/test_score_replays.py      # result parsers
+python -m pytest -q tests                  # everything; TSLIB_REAL_GUI=1 also runs test_gui_real.py (real DLinear run via the GUI, needs ETTh1 + GPU)
+# PW_CHROMIUM=/usr/bin/google-chrome uses the system Chrome for the browser tests instead of playwright's chromium
 
 python gui/server.py --open                # GUI at http://127.0.0.1:8765 (--fake: simulated runs)
 
@@ -38,6 +43,11 @@ python scripts/dwt_vs_cnn/collect_results.py                    # -> results_dwt
 # upstream example scripts: list / filter / override without editing the .sh files
 python scripts/run_script.py scripts/long_term_forecast/ETT_script --list
 python scripts/run_script.py scripts/long_term_forecast/ETT_script/DLinear_ETTh1.sh --pred_len 96 --set train_epochs=1 --dry_run
+
+# upstream paper replays (doc/replay_guide.md); data and weights pinned by SHA-256 in scripts/replay_data.json, weights.json
+python scripts/fetch_replay.py [--weights] [--verify-only]
+python scripts/reproduce.py --only <task|model>     # one benchmark per upstream task, logs under results/replay
+python scripts/score_replays.py                     # results/ -> doc/reproduction.md, doc/scores.csv
 ```
 
 CI: `.github/workflows/gui.yml` runs the GUI and graph-spec tests only (no linter, no model tests in CI). Datasets go in `./dataset/` (not in git; download links in README).
@@ -62,10 +72,13 @@ Flow: `run.py` parses every argument (one flat argparse namespace shared by all 
 - The page sends `cfg` with the whole graph. `gui/runs.py:normalize` validates every field; the structure comes from `layers/graph_spec.py` (pure Python: `clean` → spec of the nodes feeding the trainer, `check` shape inference for every pred_len, `standard` matches the fixed wrappers). Matching graphs run as `--model DWT/CNN/<backbone>` with `run_matrix.py` naming; others run as `--model Graph --graph_spec gui_state/graphs/<sha1>.json` (variant `graph`, tag `g<hash8>`). Non-default settings add `_cfg-<tag>` after the seed, which `collect_results.py` reports as variant `<variant>+<tag>`. Never pass browser strings to the command line unchecked.
 - Shape rules exist twice: `layers/graph_spec.py` and the `T` catalogue in the page. Change both; `tests/test_gui_browser.py::test_page_and_server_agree_on_shapes` compares them.
 - `models/Graph.py` builds one module per spec node (backbones through `ResolutionBranch` with their own channel count, d_model, e_layers; idwt/icnn reuse their partner's wavelet / filter bank; denorm uses the nearest open norm and the channels a chsel kept) and does a dummy forward at init. `tests/test_graph.py` checks it reproduces `models/DWT.py` exactly on the standard graph.
-- `gui/scheduler.py` runs one process at a time, parses TSLib's stdout for progress, keeps state in `gui_state/jobs.json` and logs in `gui_state/logs/`. Global pause is SIGSTOP/SIGCONT on POSIX. `gui/fake_run.py` stands in for run.py in `--fake` mode and in tests.
+- `gui/scheduler.py` runs one process at a time, parses TSLib's stdout for progress, keeps state in `gui_state/jobs.json` and logs in `gui_state/logs/`. There is no global pause (removed: SIGSTOP only worked on POSIX); pausing a job stops its current run, which restarts from scratch on resume. `gui/fake_run.py` stands in for run.py in `--fake` mode and in tests.
 - The server binds 127.0.0.1, checks the Host header and only accepts JSON POSTs; keep it that way (it starts processes).
 
 ## Gotchas
 
+- `run.py`'s parser is `build_parser()` (tests import it). `--num_workers` defaults to 10; `run_matrix.py` passes 4, `reproduce.py` 0, `gui/runs.py:build_runs` none yet (HANDOFF G2).
+- TSMixer now applies RevIN by default (`--use_norm 1`, paper setting), so its `base` variant is already normalised; old reports' TSMixer baseline was not. Checkpoints from before the audit fixes (TSMixer, FreTS, FEDformer, Koopa, TimeFilter, ...) must be retrained.
+- Local machine: GTX 1660 Ti, 6 GiB. Large batches OOM (WPMixer ran at 64 instead of 256); the HANDOFF rule is to change batch size for every variant of a comparison together.
 - `--use_gpu` defaults to on and `Exp_Basic` then asks for CUDA even when none exists; pass `--no_use_gpu` on CPU machines.
 - The `Dockerfile` sets `PYTHONPATH=/workspace/Time-Series-Library`, but the repo is copied to `/workspace`; run from the repo root.

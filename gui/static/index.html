@@ -550,7 +550,7 @@ async function api(path,body){const r=await fetch(path,body===undefined?{}:{meth
   const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||`${r.status} ${r.statusText}`);return d}
 
 // ---------- scheduler ----------
-const SCH={jobs:[],paused:false,sel:null,run:null,drag:null,pmode:'signal',log:null};let jseq=1,rs=11;
+const SCH={jobs:[],sel:null,run:null,drag:null,log:null};let jseq=1,rs=11;
 const rnd=()=>(rs=(rs*16807)%2147483647)/2147483647;
 function mkJob(name,g,c){const runs=[];for(const s of c.seeds)for(const pl of c.preds)runs.push({mid:`${c.ds}_${c.seq}_${pl}_${c.bb}_${c.variant}_s${s}`,pl,s,st:'wait',ep:0,tl:[],vl:[],mse:null,mae:null});
   const j={id:'j'+jseq++,name,g,runs,paused:false,...c};SCH.jobs.push(j);return j}
@@ -564,14 +564,14 @@ const nextRun=()=>{for(const j of SCH.jobs)if(!j.paused){const r=j.runs.find(r=>
 const jstate=j=>j.runs.every(r=>r.st==='done')?'done':j.runs.some(r=>r.st==='run')?'run':j.paused?'pause':
   j.runs.some(r=>r.st==='fail')&&!j.runs.some(r=>r.st==='wait')?'fail':'wait';
 const SL={done:'完成',run:'執行中',pause:'已暫停',wait:'等待',fail:'有失敗'};
-setInterval(()=>{if(LIVE||SCH.paused)return;let c=running();if(!c){c=nextRun();if(!c)return;startRun(c.j,c.r)}   // demo only
+setInterval(()=>{if(LIVE)return;let c=running();if(!c){c=nextRun();if(!c)return;startRun(c.j,c.r)}   // demo only
   if(++c.r.sub>=3){c.r.sub=0;stepEpoch(c.j,c.r)}schedUpd()},300);
-async function poll(){if(!LIVE)return;try{const st=await api('/api/state');SCH.jobs=st.jobs;SCH.paused=st.paused;SCH.pmode=st.pause_mode;schedUpd()}
+async function poll(){if(!LIVE)return;try{const st=await api('/api/state');SCH.jobs=st.jobs;schedUpd()}
   catch(e){$('#t-sched').innerHTML='排程器 <span class="note">⚠ 後端沒有回應</span>'}}
 function schedUpd(){const all=SCH.jobs.flatMap(j=>j.runs),done=all.filter(r=>r.st==='done').length;
-  $('#t-sched').innerHTML=`排程器 <span class="note">${done}/${all.length}${running()&&!SCH.paused?' ●':SCH.paused?' ⏸':''}</span>`;
+  $('#t-sched').innerHTML=`排程器 <span class="note">${done}/${all.length}${running()?' ●':''}</span>`;
   if($('#p-sched').classList.contains('on')&&!SCH.drag)sched()}
-function card(j,i){const st=jstate(j),k=j.runs.filter(r=>r.st==='done').length,lab=st==='run'&&SCH.paused?'暫停中':SL[st],fail=j.runs.some(r=>r.st==='fail');
+function card(j,i){const st=jstate(j),k=j.runs.filter(r=>r.st==='done').length,lab=SL[st],fail=j.runs.some(r=>r.st==='fail');
   return`<div class="job${SCH.sel===j.id?' sel':''}" draggable="true" data-j="${j.id}"><div class="jh"><span><span class="note">#${i+1}</span> <b>${esc(j.name)}</b></span><span class="st ${st}">${lab}</span></div>
   <div class="bar"><b style="width:${k/j.runs.length*100}%"></b></div>
   <div class="jf"><span>${k} / ${j.runs.length} run</span><span style="flex:1"></span><button data-a="up" aria-label="往前" ${i?'':'disabled'}>↑</button><button data-a="down" aria-label="往後" ${i<SCH.jobs.length-1?'':'disabled'}>↓</button>
@@ -588,11 +588,11 @@ function detail(){const j=SCH.jobs.find(x=>x.id===SCH.sel);if(!j)return'<p class
     <td class="mono">${esc(r.mid)}</td><td>${r.pl}</td><td>${r.s}</td><td>${runSt(j,r)}</td><td>${r.mse??''}</td><td>${r.mae??''}</td></tr>`).join('')}</tbody></table></div>`;
   return h}
 function sched(){const p=$('#p-sched'),all=SCH.jobs.flatMap(j=>j.runs),done=all.filter(r=>r.st==='done').length,c=running(),sy=p.scrollTop,ly=$('#logbox')?.scrollTop;
-  const note=LIVE?`一次只跑一個 run。調整順序在目前的 run 結束後生效；暫停單一實驗會中止它正在跑的 run，恢復後從頭重跑（TSLib 沒有中途續訓）。${SCH.pmode==='signal'?'「暫停排程」會凍結正在跑的行程，繼續時接著跑。':'這台機器上「暫停排程」會等目前的 run 跑完才停。'}結果檔裡已經有的 run 會直接標成完成。可以拖曳卡片排序。`
+  const note=LIVE?`一次只跑一個 run。調整順序在目前的 run 結束後生效；暫停單一實驗會中止它正在跑的 run，恢復後從頭重跑（TSLib 沒有中途續訓）。結果檔裡已經有的 run 會直接標成完成。可以拖曳卡片排序。`
     :'示範模式：沒有連到後端，資料是模擬的，約 1 秒一個 epoch。執行 <code>python gui/server.py</code> 後用瀏覽器開它給的網址，就會真的跑 run.py。可以拖曳卡片排序。';
-  p.innerHTML=`<div class="sbar"><button id="sg" class="${SCH.paused?'pri':''}">${SCH.paused?'▶ 繼續排程':'⏸ 暫停排程'}</button>
+  p.innerHTML=`<div class="sbar">
   <div style="flex:1;min-width:180px"><div class="bar"><b style="width:${all.length?done/all.length*100:0}%"></b></div><span class="note">全部 ${done} / ${all.length} 個 run 完成</span></div>
-  <div>${c?`<span class="note">${SCH.paused?'暫停在':'正在跑'}</span> <strong>${esc(c.j.name)}</strong> <span class="mono">${esc(c.r.mid)}</span> · epoch ${c.r.ep}/${c.j.epochs}`:'<span class="note">目前沒有在跑的 run</span>'}</div></div>
+  <div>${c?`<span class="note">正在跑</span> <strong>${esc(c.j.name)}</strong> <span class="mono">${esc(c.r.mid)}</span> · epoch ${c.r.ep}/${c.j.epochs}`:'<span class="note">目前沒有在跑的 run</span>'}</div></div>
   <p class="note">${note}</p>
   <div class="sgrid"><div>${SCH.jobs.map(card).join('')||'<p class="note">排程是空的。在畫布上接好架構後按「加入排程」。</p>'}</div><div>${detail()}</div></div>`;
   p.scrollTop=sy;
@@ -608,8 +608,6 @@ async function jobAct(a,j,i,to){
   else if(a==='del'){SCH.jobs.splice(i,1);if(SCH.sel===j.id)SCH.sel=null;toast('已刪除：'+j.name)}
   schedUpd();sched()}
 $('#p-sched').addEventListener('click',async e=>{const b=e.target.closest('button'),jc=e.target.closest('.job'),tr=e.target.closest('tr[data-r]');
-  if(b?.id==='sg'){if(LIVE){try{await api('/api/scheduler',{paused:!SCH.paused});await poll()}catch(x){toast(x.message)}}else SCH.paused=!SCH.paused;
-    toast(SCH.paused?(SCH.pmode==='signal'?'排程已暫停，正在跑的 run 已凍結':'排程已暫停，目前的 run 跑完就停'):'排程繼續');return sched()}
   if(b?.dataset.g!=null){const j=SCH.jobs.find(x=>x.id===SCH.sel);snap();loadGraph(j.g);S.sel=null;render();fit();return toast('已在畫布開啟：'+j.name)}
   if(b?.dataset.fc!=null){FC.sel=`${SCH.sel}|${SCH.run}`;return tab('fc')}
   if(b?.dataset.log!=null){const r=SCH.jobs.find(x=>x.id===SCH.sel).runs[SCH.run];SCH.log=SCH.log===r.mid?null:r.mid;return sched()}

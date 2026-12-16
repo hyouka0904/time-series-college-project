@@ -27,7 +27,7 @@ def test_real_forecast(tmp_path):
 
     def api(path, body=None):
         req = Request(f'http://127.0.0.1:{http.server_port}/api/{path}',
-                      data=json.dumps(body).encode() if body else None,
+                      data=json.dumps(body).encode() if body is not None else None,
                       headers={'Content-Type': 'application/json'})
         with urlopen(req, timeout=10) as response:
             return json.load(response)
@@ -37,10 +37,10 @@ def test_real_forecast(tmp_path):
         graph = line(bb())
         cfg = dict(graph=graph, ds=graph['nodes'][0]['p'], tr=graph['nodes'][-1]['p'])
         assert '--model DLinear' in api('preview', {'cfg': cfg})['runs'][0]['cmd']
-        api('scheduler', {'paused': True})
         job = api('jobs', dict(name='DLinear live', cfg=cfg))['id']
+        api(f'jobs/{job}/pause', {})  # stops the run if it already started; it waits until resumed
         assert api('state')['jobs'][0]['runs'][0]['st'] == 'wait'
-        api('scheduler', {'paused': False})
+        api(f'jobs/{job}/resume', {})
         deadline = time.monotonic() + 240
         while time.monotonic() < deadline:
             run = api('state')['jobs'][0]['runs'][0]

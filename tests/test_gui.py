@@ -177,11 +177,8 @@ class SchedulerTest(unittest.TestCase):
         self.s.pause_job(j['id'], False)
         self.assertTrue(self.s.step())
 
-    def test_global_pause_and_delete(self):
+    def test_delete_running_job(self):
         j = self.s.add_job('a', '', cfg(tr__epochs=50))
-        self.s.set_paused(True)
-        self.assertFalse(self.s.step())
-        self.s.set_paused(False)
         self.assertTrue(self.s.step())
         self.s.delete_job(j['id'])
         self.assertEqual(self.s.jobs, [])
@@ -263,8 +260,8 @@ class HttpTest(unittest.TestCase):
         self.assertEqual(self.call(f'/api/jobs/{job["id"]}/pause', {})[0], 200)
         self.assertTrue(self.sched.find(job['id'])['paused'])
         self.assertEqual(self.call('/api/jobs/ffffffff/pause', {})[0], 404)
-        self.assertEqual(self.call('/api/scheduler', {'paused': True})[1], {'paused': True})
-        self.call('/api/scheduler', {'paused': False})
+        self.assertNotIn('paused', self.call('/api/state')[1])  # no global pause any more
+        self.assertEqual(self.call('/api/scheduler', {'paused': True})[0], 404)
         self.assertEqual(self.call(f'/api/jobs/{job["id"]}/delete', {})[0], 200)
 
     def test_request_guards(self):

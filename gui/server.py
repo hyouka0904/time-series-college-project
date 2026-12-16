@@ -118,9 +118,6 @@ def make_handler(sched, info):
                 if path == '/api/jobs':
                     job = sched.add_job(body.get('name'), body.get('graph'), body.get('cfg'))
                     return self._send(201, {'id': job['id'], 'runs': len(job['runs'])})
-                if path == '/api/scheduler':
-                    sched.set_paused(body.get('paused'))
-                    return self._send(200, {'paused': sched.paused})
                 m = JOB_ACTION.match(path)
                 if m:
                     jid, act = m.groups()
