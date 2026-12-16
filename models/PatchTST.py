@@ -13,6 +13,20 @@ class Transpose(nn.Module):
         else: return x.transpose(*self.dims)
 
 
+class LearnablePosition(nn.Module):
+    """W_pos in the paper (Sec. 3.1): a learnable additive position encoding, uniform(-0.02, 0.02) as in the authors' code."""
+    def __init__(self, n_patches, d_model):
+        super().__init__()
+        self.W_pos = nn.Parameter(torch.empty(n_patches, d_model).uniform_(-0.02, 0.02))
+
+    def forward(self, x):
+        return self.W_pos[:x.size(1)].unsqueeze(0)
+
+
+def batch_norm(d_model):
+    return nn.Sequential(Transpose(1, 2), nn.BatchNorm1d(d_model), Transpose(1, 2))
+
+
 class FlattenHead(nn.Module):
     def __init__(self, n_vars, nf, target_window, head_dropout=0):
         super().__init__()
@@ -61,12 +75,19 @@ class Model(nn.Module):
                     activation=configs.activation
                 ) for l in range(configs.e_layers)
             ],
-            norm_layer=nn.Sequential(Transpose(1,2), nn.BatchNorm1d(configs.d_model), Transpose(1,2))
+            norm_layer=batch_norm(configs.d_model)
         )
 
+        # Paper settings (Sec. 3.1, Appendix A.1.4): learnable position encoding and BatchNorm in every
+        # encoder layer. --patchtst_paper 0 keeps TSLib's sinusoidal encoding and LayerNorm.
+        n_patches = int((configs.seq_len - patch_len) / stride + 2)
+        if getattr(configs, 'patchtst_paper', 1):
+            self.patch_embedding.position_embedding = LearnablePosition(n_patches, configs.d_model)
+            for layer in self.encoder.attn_layers:
+                layer.norm1, layer.norm2 = batch_norm(configs.d_model), batch_norm(configs.d_model)
+
         # Prediction Head
-        self.head_nf = configs.d_model * \
-                       int((configs.seq_len - patch_len) / stride + 2)
+        self.head_nf = configs.d_model * n_patches
         if self.task_name == 'long_term_forecast' or self.task_name == 'short_term_forecast':
             self.head = FlattenHead(configs.enc_in, self.head_nf, configs.pred_len,
                                     head_dropout=(configs.dropout if getattr(configs, "head_dropout", None) is None

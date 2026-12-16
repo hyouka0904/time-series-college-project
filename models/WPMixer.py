@@ -10,6 +10,7 @@ https://github.com/Secure-and-Intelligent-Systems-Lab/WPMixer
 import torch.nn as nn
 import torch
 from layers.DWT_Decomposition import Decomposition
+from layers.StandardNorm import Normalize
 
 
 class TokenMixer(nn.Module):
@@ -101,7 +102,8 @@ class ResolutionBranch(nn.Module):
                  tfactor=[],
                  dfactor=[],
                  patch_len=[],
-                 patch_stride=[]):
+                 patch_stride=[],
+                 revin=True):
         super(ResolutionBranch, self).__init__()
         self.input_seq = input_seq
         self.pred_seq = pred_seq
@@ -138,6 +140,8 @@ class ResolutionBranch(nn.Module):
         self.dropoutLayer = nn.Dropout(self.embedding_dropout)
         self.head = nn.Sequential(nn.Flatten(start_dim=-2, end_dim=-1),
                                   nn.Linear(self.patch_num * self.d_model, self.pred_seq))
+        # Paper Sec. "Instance Normalization": RevIN with learnable affine on every coefficient series too
+        self.revin = Normalize(self.channel, affine=True) if revin else None
 
     def forward(self, x):
         '''
@@ -150,6 +154,8 @@ class ResolutionBranch(nn.Module):
         out : predicted coefficient series: [Batch, channel, length_of_pred_coeff_series]
         '''
 
+        if self.revin is not None:
+            x = self.revin(x.transpose(1, 2), 'norm').transpose(1, 2)
         x_patch = self.do_patching(x)
         x_patch = self.patch_norm(x_patch)
         x_emb = self.dropoutLayer(self.patch_embedding_layer(x_patch))
@@ -160,6 +166,8 @@ class ResolutionBranch(nn.Module):
         out = self.norm(out)
 
         out = self.head(out)
+        if self.revin is not None:
+            out = self.revin(out.transpose(1, 2), 'denorm').transpose(1, 2)
         return out
 
     def do_patching(self, x):
@@ -187,7 +195,8 @@ class WPMixerCore(nn.Module):
                  patch_len=[],
                  patch_stride=[],
                  no_decomposition=[],
-                 use_amp=[]):
+                 use_amp=[],
+                 revin=True):
         super(WPMixerCore, self).__init__()
         self.input_length = input_length
         self.pred_length = pred_length
@@ -234,7 +243,8 @@ class WPMixerCore(nn.Module):
                                                                 tfactor=self.tfactor,
                                                                 dfactor=self.dfactor,
                                                                 patch_len=self.patch_len,
-                                                                patch_stride=self.patch_stride) for i in
+                                                                patch_stride=self.patch_stride,
+                                                                revin=revin) for i in
                                                range(len(self.input_w_dim))])
 
     def forward(self, xL):
@@ -291,9 +301,16 @@ class Model(nn.Module):
                                        patch_len=self.args.patch_len,
                                        patch_stride=stride,
                                        no_decomposition=no_decomposition,
-                                       use_amp=self.args.use_amp)
+                                       use_amp=self.args.use_amp,
+                                       revin=bool(getattr(args, 'wp_revin', 1)))
+        # Outer RevIN of the paper (learnable affine, as in the authors' code); --wp_revin 0 keeps TSLib's plain
+        # instance normalisation and no per-branch RevIN.
+        self.revin = Normalize(self.args.c_out, affine=True) if getattr(args, 'wp_revin', 1) else None
 
     def forecast(self, x_enc, x_mark_enc, x_dec, batch_y_mark):
+        if self.revin is not None:
+            pred = self.wpmixerCore(self.revin(x_enc, 'norm'))
+            return self.revin(pred[:, :, -self.args.c_out:], 'denorm')
         # Normalization
         means = x_enc.mean(1, keepdim=True).detach()
         x_enc = x_enc - means

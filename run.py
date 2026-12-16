@@ -67,6 +67,11 @@ def build_parser():
                         help='whether to use distilling in encoder, using this argument means not using distilling',
                         default=True)
     parser.add_argument('--head_dropout', type=float, default=None, help='PatchTST forecast head dropout')
+    parser.add_argument('--fed_version', type=str, default='Fourier', choices=['Fourier', 'Wavelets'], help='FEDformer frequency block: FEDformer-f or FEDformer-w')
+    parser.add_argument('--fed_modes', type=int, default=64, help='FEDformer number of selected modes M (paper: 64)')
+    parser.add_argument('--fed_mode_select', type=str, default='random', choices=['random', 'low'], help='FEDformer mode selection')
+    parser.add_argument('--fed_L', type=int, default=3, help='FEDformer-w: coarsest levels left undecomposed (paper: 3)')
+    parser.add_argument('--patchtst_paper', type=int, default=1, help='PatchTST: learnable position encoding and BatchNorm in the encoder layers (paper); 0 for the TSLib variant')
     parser.add_argument('--dropout', type=float, default=0.1, help='dropout')
     parser.add_argument('--embed', type=str, default='timeF',
                         help='time features encoding, options:[timeF, fixed, learned]')
@@ -94,7 +99,7 @@ def build_parser():
     parser.add_argument('--patience', type=int, default=3, help='early stopping patience')
     parser.add_argument('--learning_rate', type=float, default=0.0001, help='optimizer learning rate')
     parser.add_argument('--des', type=str, default='test', help='exp description')
-    parser.add_argument('--loss', type=str, default='MSE', help='loss function')
+    parser.add_argument('--loss', type=str, default='MSE', help='loss function: MSE, MAE or SmoothL1')
     parser.add_argument('--lradj', type=str, default='type1', help='learning rate schedule: constant, segrnn, type1, type2, type3, cosine')
     parser.add_argument('--use_amp', action='store_true', help='use automatic mixed precision training', default=False)
 
@@ -159,6 +164,7 @@ def build_parser():
     parser.add_argument('--pos', type=int, choices=[0, 1], default=1, help='Positional Embedding. Set pos to 0 or 1')
 
     parser.add_argument('--wp_embed_dropout', type=float, default=0.1, help='WPMixer patch embedding dropout')
+    parser.add_argument('--wp_revin', type=int, default=1, help='WPMixer: RevIN with learnable affine outside and on every coefficient series (paper); 0 for the TSLib variant')
     parser.add_argument('--wp_dfactor', type=int, default=5, help='WPMixer feature expansion')
     parser.add_argument('--wp_tfactor', type=int, default=5, help='WPMixer temporal expansion')
 

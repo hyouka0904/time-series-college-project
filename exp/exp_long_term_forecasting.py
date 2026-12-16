@@ -35,7 +35,10 @@ class Exp_Long_Term_Forecast(Exp_Basic):
         return model_optim
 
     def _select_criterion(self):
-        return nn.L1Loss() if self.args.loss.upper() == "MAE" else nn.MSELoss()
+        loss = self.args.loss.upper()
+        if loss == "SMOOTHL1":  # WPMixer paper
+            return nn.SmoothL1Loss()
+        return nn.L1Loss() if loss == "MAE" else nn.MSELoss()
  
 
     def vali(self, vali_data, vali_loader, criterion):

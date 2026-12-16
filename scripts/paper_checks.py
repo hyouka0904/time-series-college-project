@@ -1,0 +1,141 @@
+"""Paper checks that doc/reproduction.md does not cover: the project backbones Transformer and Autoformer,
+FEDformer-f/-w, and the paper settings that were missing for PatchTST and WPMixer.
+
+Single seed unless a paper says otherwise. Logs go to results/paper_checks/<case>.log; a case whose log already
+has a final score is skipped. `--summary` writes doc/paper_checks.md. Do not mix with the DWT/CNN matrix.
+"""
+import argparse
+import os
+import re
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+LOGS = ROOT / 'results/paper_checks'
+ETT = '--root_path ./dataset/ETT-small/ --features M --enc_in 7 --dec_in 7 --c_out 7'
+EXCHANGE = '--root_path ./dataset/exchange_rate/ --data_path exchange_rate.csv --data custom --features M --enc_in 8 --dec_in 8 --c_out 8'
+HORIZONS = (96, 192, 336, 720)
+
+# (source, {pred_len: (mse, mae)}) for per-horizon references
+AUTOFORMER_ETTM2 = {96: (.255, .339), 192: (.281, .340), 336: (.339, .372), 720: (.422, .419)}
+FED_F_ETTM2 = {96: (.203, .287), 192: (.269, .328), 336: (.325, .366), 720: (.421, .415)}
+FED_W_ETTM2 = {96: (.204, .288), 192: (.316, .363), 336: (.359, .387), 720: (.433, .432)}
+# Non-stationary Transformers, Table 4: vanilla Transformer, average over the four horizons
+TRANSFORMER_AVG = {'ETTm2': (1.501, .869), 'Exchange': (1.425, .915)}
+
+
+def cases():
+    """name -> (group, reference, arguments after run.py)"""
+    out = {}
+    for h in HORIZONS:
+        common = f'--seq_len 96 --label_len 48 --pred_len {h} --e_layers 2 --d_layers 1'
+        out[f'Autoformer_ETTm2_{h}'] = ('Autoformer · ETTm2 (Autoformer 表 1 / FEDformer 表 2)', AUTOFORMER_ETTM2[h],
+            f'--model Autoformer --data ETTm2 --data_path ETTm2.csv {ETT} {common} --factor 1')
+        for version, ref in (('Fourier', FED_F_ETTM2), ('Wavelets', FED_W_ETTM2)):
+            out[f'FEDformer-{version[0].lower()}_ETTm2_{h}'] = (
+                f'FEDformer-{version[0].lower()} · ETTm2 (FEDformer 表 2)', ref[h],
+                f'--model FEDformer --fed_version {version} --data ETTm2 --data_path ETTm2.csv {ETT} {common} --factor 1')
+        out[f'Transformer_ETTm2_{h}'] = ('Transformer · ETTm2 四個長度平均 (Non-stationary Transformers 表 4)',
+            TRANSFORMER_AVG['ETTm2'], f'--model Transformer --data ETTm2 --data_path ETTm2.csv {ETT} {common} --factor 1')
+        out[f'Transformer_Exchange_{h}'] = ('Transformer · Exchange 四個長度平均 (Non-stationary Transformers 表 4)',
+            TRANSFORMER_AVG['Exchange'], f'--model Transformer {EXCHANGE} {common} --factor 3')
+    out['PatchTST_ETTh1_336_96'] = ('PatchTST/42 · ETTh1 336→96 (PatchTST 表 3)', (.375, .399),
+        f'--model PatchTST --data ETTh1 --data_path ETTh1.csv {ETT} --seq_len 336 --pred_len 96 '
+        '--e_layers 3 --n_heads 4 --d_model 16 --d_ff 128 --dropout 0.3 --patch_len 16 --train_epochs 100 '
+        '--batch_size 128 --learning_rate 0.0001 --lradj type3 --patience 100 --head_dropout 0 --patchtst_paper 1')
+    out['WPMixer_ETTh1_512_96'] = ('WPMixer · ETTh1 512→96 (WPMixer 表 2、附錄表 7)', (.347, .383),
+        f'--model WPMixer --data ETTh1 --data_path ETTh1.csv {ETT} --seq_len 512 --pred_len 96 --label_len 0 '
+        '--d_model 256 --patch_len 16 --batch_size 64 --learning_rate 0.000242438 --lradj type3 --dropout 0.4 '
+        '--patience 12 --train_epochs 30 --use_amp --dwt_level 2 --wp_dfactor 8 --wp_tfactor 5 '
+        '--wp_embed_dropout 0.1 --loss SmoothL1 --seed 42')
+    return out
+
+
+def command(name, args):
+    argv = shlex.split(args)
+    if '--seed' not in argv:
+        argv += ['--seed', '2021']
+    return [sys.executable, '-u', 'run.py', '--task_name', 'long_term_forecast', '--is_training', '1',
+            '--model_id', 'check_' + name, '--des', 'paper_check', '--itr', '1', '--num_workers', '0', *argv]
+
+
+def score(name):
+    path = LOGS / (name + '.log')
+    if not path.exists():
+        return None
+    text = path.read_text(errors='replace')
+    if 'Traceback (most recent call last)' in text:
+        return 'failed'
+    m = re.findall(r'^mse:([0-9.eE+-]+), mae:([0-9.eE+-]+)', text, re.M)
+    return tuple(map(float, m[-1])) if m else None
+
+
+def run(names, all_cases):
+    LOGS.mkdir(parents=True, exist_ok=True)
+    failed = []
+    for name in names:
+        if isinstance(score(name), tuple):
+            print('skip', name, flush=True)
+            continue
+        cmd = command(name, all_cases[name][2])
+        print(name, flush=True)
+        with (LOGS / (name + '.log')).open('w') as log:
+            print(shlex.join(cmd), file=log, flush=True)
+            proc = subprocess.run(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
+                                  env={**os.environ, 'OMP_NUM_THREADS': '2'})
+        if proc.returncode:
+            failed.append(name)
+    return failed
+
+
+def summary(all_cases):
+    rows, groups = [], {}
+    for name, (group, ref, args) in all_cases.items():
+        groups.setdefault(group, []).append((name, ref, score(name)))
+    for group, items in groups.items():
+        if group.startswith('Transformer'):
+            done = [s for _, _, s in items if isinstance(s, tuple)]
+            ref = items[0][1]
+            if len(done) == len(items):
+                mse, mae = (sum(s[i] for s in done) / len(done) for i in (0, 1))
+                rows.append([group, '平均', f'{ref[0]:.3f} / {ref[1]:.3f}', f'{mse:.3f} / {mae:.3f}',
+                             f'{mse - ref[0]:+.3f} / {mae - ref[1]:+.3f}'])
+            else:
+                rows.append([group, '平均', f'{ref[0]:.3f} / {ref[1]:.3f}', f'{len(done)}/{len(items)} 完成', ''])
+            continue
+        for name, ref, s in items:
+            horizon = name.rsplit('_', 1)[1]
+            if isinstance(s, tuple):
+                rows.append([group, horizon, f'{ref[0]:.3f} / {ref[1]:.3f}', f'{s[0]:.3f} / {s[1]:.3f}',
+                             f'{s[0] - ref[0]:+.3f} / {s[1] - ref[1]:+.3f}'])
+            else:
+                rows.append([group, horizon, f'{ref[0]:.3f} / {ref[1]:.3f}', s or '未跑', ''])
+    table = ['| 模型與來源 | 預測長度 | 論文 MSE / MAE | 本機 | 差值 |', '|---|---|---|---|---|']
+    table += ['| ' + ' | '.join(map(str, r)) + ' |' for r in rows]
+    text = ['# 論文補充對照', '`python scripts/paper_checks.py` 產生。補 [reproduction.md](reproduction.md) 沒有涵蓋的模型與設定；'
+            '差值為本機減論文。單次執行（seed 2021，WPMixer 依論文用 42），除非另外註明。程式審查見 [model_audit.md](model_audit.md)。',
+            '\n'.join(table)]
+    (ROOT / 'doc/paper_checks.md').write_text('\n\n'.join(text) + '\n')
+    print('\n'.join(table))
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    all_cases = cases()
+    parser.add_argument('--cases', nargs='+', default=list(all_cases), help='names or prefixes, e.g. Transformer_ETTm2')
+    parser.add_argument('--list', action='store_true')
+    parser.add_argument('--summary', action='store_true', help='only write doc/paper_checks.md')
+    a = parser.parse_args()
+    names = [n for n in all_cases if any(n == c or n.startswith(c) for c in a.cases)]
+    if a.list:
+        for n in names:
+            print(n, '\n  ', shlex.join(command(n, all_cases[n][2])))
+    elif a.summary:
+        summary(all_cases)
+    else:
+        failed = run(names, all_cases)
+        summary(all_cases)
+        if failed:
+            raise SystemExit('Failed ' + ', '.join(failed))

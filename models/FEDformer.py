@@ -14,7 +14,7 @@ class Model(nn.Module):
     Paper link: https://proceedings.mlr.press/v162/zhou22g.html
     """
 
-    def __init__(self, configs, version='fourier', mode_select='random', modes=32):
+    def __init__(self, configs, version='Fourier', mode_select='random', modes=64):
         """
         version: str, for FEDformer, there are two versions to choose, options: [Fourier, Wavelets].
         mode_select: str, for FEDformer, there are two mode selection method, options: [random, low].
@@ -26,9 +26,11 @@ class Model(nn.Module):
         self.label_len = configs.label_len
         self.pred_len = configs.pred_len
 
-        self.version = version
-        self.mode_select = mode_select
-        self.modes = modes
+        # Command line (run.py) overrides the keyword defaults. Paper Sec. 4: M = 64 modes, L = 3 for the wavelet blocks.
+        self.version = getattr(configs, 'fed_version', version)
+        self.mode_select = getattr(configs, 'fed_mode_select', mode_select)
+        self.modes = getattr(configs, 'fed_modes', modes)
+        wavelet_L = getattr(configs, 'fed_L', 3)
 
         # Decomp
         self.decomp = series_decomp(configs.moving_avg)
@@ -38,8 +40,8 @@ class Model(nn.Module):
                                            configs.dropout)
 
         if self.version == 'Wavelets':
-            encoder_self_att = MultiWaveletTransform(ich=configs.d_model, L=1, base='legendre')
-            decoder_self_att = MultiWaveletTransform(ich=configs.d_model, L=1, base='legendre')
+            encoder_self_att = MultiWaveletTransform(ich=configs.d_model, L=wavelet_L, base='legendre')
+            decoder_self_att = MultiWaveletTransform(ich=configs.d_model, L=wavelet_L, base='legendre')
             decoder_cross_att = MultiWaveletCross(in_channels=configs.d_model,
                                                   out_channels=configs.d_model,
                                                   seq_len_q=self.label_len + self.pred_len,
