@@ -468,7 +468,7 @@ class Model(nn.Module):
         stdev = torch.sqrt(torch.sum(x_enc * x_enc, dim=1) /
                            torch.sum(mask == 1, dim=1) + 1e-5)
         stdev = stdev.unsqueeze(1).detach()
-        x_enc /= stdev
+        x_enc = x_enc / stdev  # not in place: the input may require grad (CNN wrapper)
 
         B, T, N = x_enc.size()
         x_enc, x_mark_enc = self.__multi_scale_process_inputs(x_enc, x_mark_enc)

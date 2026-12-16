@@ -101,12 +101,15 @@ def test_cnn_filters_learn_and_freeze():
 
 
 def test_backward():
+    # every backbone: with the learnable CNN filters the backbone input requires grad, so an in-place
+    # normalisation inside a backbone (iTransformer's `x_enc /= stdev`) breaks backward
     for mod in (DWT, CNN):
-        args = make_args(backbone_model='TSMixer')
-        m = mod.Model(args)
-        x = torch.randn(args.batch_size, args.seq_len, args.enc_in)
-        loss = m(x, None, None, None).pow(2).mean()
-        loss.backward()
+        for bb in BACKBONES:
+            args = make_args(backbone_model=bb)
+            m = mod.Model(args)
+            x = torch.randn(args.batch_size, args.seq_len, args.enc_in)
+            loss = m(x, None, None, None).pow(2).mean()
+            loss.backward()
 
 
 if __name__ == '__main__':
