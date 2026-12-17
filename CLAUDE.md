@@ -65,7 +65,9 @@ Flow: `run.py` parses every argument (one flat argparse namespace shared by all 
 - `models/DWT.py`: instance norm → `layers/DWT_Decomposition.py` (from WPMixer, pytorch_wavelets) splits `[B, C, L]` into cA and cD → one backbone per sub-band → IDWT → denorm. Flags: `--backbone_model`, `--wavelet`, `--dwt_level`, `--dwt_no_decomp 1` (norm-only ablation, one branch), `--mr_norm 0` (no norm).
 - `models/CNN.py`: same structure with learnable stride-2 `Conv1d` / `ConvTranspose1d` filters shared across channels; `--cnn_init db2|random`, `--cnn_kernel`, `--cnn_freeze`.
 - `layers/MultiRes_Branch.py`: shared `ResolutionBranch` (copies args with the sub-band `seq_len`/`pred_len`, clamps `label_len`, builds the decoder input, passes no time marks), `InstanceNorm`, and the backbone whitelist `SUPPORTED_BACKBONES`.
-- Backbones differ in built-in normalisation: TSLib's `iTransformer` already normalises per instance; DLinear, TSMixer, Transformer and Autoformer do not. That is why the `norm` variant exists in every comparison.
+- Backbones differ in built-in normalisation: `iTransformer` and TSMixer (RevIN, `--use_norm 1`) already normalise per instance; DLinear, Transformer and Autoformer do not. That is why the `norm` variant exists in every comparison.
+- Behind the CNN wrapper the backbone input requires grad, so a backbone must not modify `x_enc` in place (`x_enc /= stdev` broke backward; fixed in iTransformer, PatchTST, TimeMixer). `tests/test_multires.py::test_backward` runs every backbone through both wrappers.
+- `run_matrix.py` and `paper_checks.py` delete a finished run's checkpoint and `pred.npy`/`true.npy` (`scripts/artifacts.py`; `--keep_artifacts` keeps them). Rerunning the same `run_matrix.py` command only runs what is missing from `result_long_term_forecast.txt`, which is how failed runs are retried. `--preset` overwrites `--datasets`/`--seeds`/... given on the command line.
 
 ### GUI (`gui/`)
 
@@ -80,7 +82,7 @@ Flow: `run.py` parses every argument (one flat argparse namespace shared by all 
 
 - `run.py`'s parser is `build_parser()` (tests import it). `--num_workers` defaults to 10; `run_matrix.py` passes 4, `reproduce.py` 0, `gui/runs.py:build_runs` none yet (HANDOFF G2).
 - TSMixer now applies RevIN by default (`--use_norm 1`, paper setting), so its `base` variant is already normalised; old reports' TSMixer baseline was not. Checkpoints from before the audit fixes (TSMixer, FreTS, FEDformer, Koopa, TimeFilter, ...) must be retrained.
-- Local machine: GTX 1660 Ti, 6 GiB. Large batches OOM (WPMixer ran at 64 instead of 256); the HANDOFF rule is to change batch size for every variant of a comparison together.
+- Local machine: GTX 1660 Ti, 6 GiB. Large batches OOM (WPMixer ran at 64 instead of 256; Autoformer at pred_len 720 does not fit batch 32 even on an empty card, FEDformer-w neither when anything else holds GPU memory); the HANDOFF rule is to change batch size for every variant of a comparison together.
 - Paper-faithful defaults with an opt-out flag: PatchTST `--patchtst_paper`, WPMixer `--wp_revin`, TSMixer `--use_norm`; FEDformer-w needs `--fed_version Wavelets`. See `doc/model_audit.md` section 4.
 - `--use_gpu` defaults to on and `Exp_Basic` then asks for CUDA even when none exists; pass `--no_use_gpu` on CPU machines.
 - The `Dockerfile` sets `PYTHONPATH=/workspace/Time-Series-Library`, but the repo is copied to `/workspace`; run from the repo root.
