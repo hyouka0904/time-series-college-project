@@ -11,6 +11,14 @@ Fork of [thuml/Time-Series-Library](https://github.com/thuml/Time-Series-Library
 - Keep `HANDOFF.md` current: task status, results, open decisions.
 - Old results in the 114 上 report came from the DWT wrapper before its bug fixes (see `HANDOFF.md`); do not mix them with new runs.
 
+## Commits
+
+- Subject: `type(scope): summary`, English, lower case, imperative, no period, about 72 characters at most. Types used: `feat`, `fix`, `docs`, `test`, `chore`, `merge`. Scopes used: `models`, `scripts`, `gui`, `data`, `handoff`, `claude`; leave the scope out when a commit spans several areas (`docs: ...`).
+- Body (when the change is not obvious): what was wrong or missing and why the change fixes it, wrapped at about 72 characters. Name the failing run, paper section or test when there is one.
+- End with the attribution trailers the session gives (`Co-Authored-By: ...`, `Claude-Session: ...`).
+- One topic per commit. Never commit `checkpoints/`, `results/`, `test_results/` or datasets; result files are committed only in HANDOFF T8.
+- Commit and push only when the user asks. Claude works on the `claude` branch.
+
 ## Commands
 
 ```bash
