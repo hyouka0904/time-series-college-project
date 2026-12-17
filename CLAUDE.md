@@ -8,16 +8,49 @@ Fork of [thuml/Time-Series-Library](https://github.com/thuml/Time-Series-Library
 
 - Reply to the user in Traditional Chinese.
 - Upstream is the `upstream` remote (`thuml/Time-Series-Library`, branch `main`). Keep project changes small and separate from upstream code so merges stay easy.
-- Keep `HANDOFF.md` current: task status, results, open decisions.
 - Old results in the 114 上 report came from the DWT wrapper before its bug fixes (see `HANDOFF.md`); do not mix them with new runs.
 
-## Commits
+## Git Commit Guidelines
 
-- Subject: `type(scope): summary`, English, lower case, imperative, no period, about 72 characters at most. Types used: `feat`, `fix`, `docs`, `test`, `chore`, `merge`. Scopes used: `models`, `scripts`, `gui`, `data`, `handoff`, `claude`; leave the scope out when a commit spans several areas (`docs: ...`).
-- Body (when the change is not obvious): what was wrong or missing and why the change fixes it, wrapped at about 72 characters. Name the failing run, paper section or test when there is one.
+### Format
+Follow Conventional Commits 1.0.0: `<type>(<scope>): <description>` (scope optional).
+
+Types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert.
+
+### Message rules
+- Write in English, imperative mood, lowercase type and scope.
+- Subject ≤ 72 chars, no trailing period.
+- Describe the actual change, not the task request. Avoid vague subjects like "update" or "fix bug".
+- Add a body when the motivation or details are not obvious. Separate subject, body, and footer with blank lines.
+- Mark breaking changes with `!` and a `BREAKING CHANGE:` footer.
+- Never fabricate issue references or test results.
+
+### Workflow
+- Check `git status` and `git diff` before staging; review staged changes before committing.
+- One logical change per commit; split unrelated changes.
+- Never commit unrelated user modifications, secrets, credentials, or temp files.
+- Run relevant tests before committing. Never bypass Git hooks.
+- Never amend, rebase, or force-push without explicit permission.
+- Pushing to a remote is allowed directly on working branches (feature/topic branches). Never push directly to main, master, or other default/protected branches without explicit permission.
+
+### This repo
+- Scopes in use: `models`, `scripts`, `gui`, `data`, `handoff`, `claude`. Claude's working branch is `claude`.
 - End with the attribution trailers the session gives (`Co-Authored-By: ...`, `Claude-Session: ...`).
-- One topic per commit. Never commit `checkpoints/`, `results/`, `test_results/` or datasets; result files are committed only in HANDOFF T8.
-- Commit and push only when the user asks. Claude works on the `claude` branch.
+- Never commit `checkpoints/`, `results/`, `test_results/` or datasets; result files are committed only in HANDOFF T8.
+
+## Handoff Notes
+
+Continuously keep handoff information up to date in `HANDOFF.md`.
+
+Include:
+- Task goal
+- Completed items
+- Unfinished items
+- Key decisions
+- Test commands and results
+- Next steps
+
+Update it after each major milestone is completed, not only at the end of the task.
 
 ## Commands
 
