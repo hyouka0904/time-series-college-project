@@ -87,6 +87,30 @@ Crossformer、MICN 的 PDF 由使用者手動下載（OpenReview 擋自動下載
 
 **修正後重跑**（2026-12-17，單一 seed，[paper_checks.md](paper_checks.md)）：PatchTST（+0.003）、MICN 兩種模式（+0.002～+0.005）、FEDformer-f 96～336（±0.005）幾乎等於論文；Autoformer ETTm2 四個長度 −0.029～+0.026、Transformer 兩組平均 ±6%、WPMixer +0.012（batch 64，論文 256）在單次執行的誤差範圍內。差最多的是 Crossformer 672→288（+0.033 / +0.040），只跑一次，暫不視為實作問題。FEDformer-w 四個長度與 FEDformer-f 720 因 OOM 失敗（當時 GPU 上另有一個 1.6 GiB 的程式），待 GPU 空出後以同一 batch 32 重跑。
 
+## 五、新增模型（2026-12-18，從作者程式移植）
+
+上游 TSLib 從 2026 年 4 月起只做維護，以下十個模型由 Claude 從作者公開的程式移植，檔頭註明來源 repo、commit 與授權（皆為 Apache-2.0 或 MIT）。移植時逐行對照作者程式；作者用到的訓練設定（輔助損失、損失函數、學習率排程、週期索引）一併補進共用流程。單元測試在 `tests/test_added_models.py`，論文對照在 `scripts/paper_checks.py`（ETTh1，作者的 ETTh1 腳本設定）。
+
+| 模型 | 來源 | 需要的設定 | 和作者程式的差異 |
+|---|---|---|---|
+| CycleNet | NeurIPS 2024，ACAT-SCUT/CycleNet d807e51 | `--cycle`（例如每小時資料 24）、`--model_type linear/mlp` | 週期索引改由資料載入器附在時間標記最後一欄（`add_cycle_index`），模型再換算成作者傳入的值，數值相同 |
+| TQNet | ICML 2025，ACAT-SCUT/TQNet 15e19cb | `--cycle`；`seq_len` 要能被 4 整除 | 同 CycleNet |
+| SparseTSF | ICML 2024，lss-1138/SparseTSF 956823c | `--period_len`；`seq_len`、`pred_len` 要是它的倍數 | 無 |
+| FITS | ICLR 2024，VEWOXIC/FITS d040bb0 | `--base_T`、`--H_order` 或 `--cut_freq` | 只移植 train_mode 1（只對預測段算損失，作者 `*_best.sh` 用的設定）；`cut_freq` 超過頻譜長度時截斷（原程式會出錯） |
+| TimeBase | ICML 2025，hqh0728/TimeBase 369b330 | `--period_len`、`--basis_num`、`--orthogonal_weight` | 正交損失放在 `model.aux_loss`，由訓練迴圈加上 |
+| SOFTS | NeurIPS 2024，Secilia-Cxy/SOFTS f5d35fd | `--d_core` | 直接用 TSLib 的嵌入與 encoder（與作者 repo 的副本相同）；標準化不再原地修改輸入 |
+| xPatch | AAAI 2025，stitsyuk/xPatch d12eeca | `--ma_type`、`--xp_alpha`、`--xp_beta`；訓練用 `--loss MAE --loss_weight arctan --lradj sigmoid` | EMA/DEMA 不再寫死 CUDA；RevIN 用 TSLib 的 `Normalize`（與作者版本相同） |
+| TimeKAN | ICLR 2025，huangst21/TimeKAN 3a7c366 | `--down_sampling_layers ≥ 1`、`--begin_order`；訓練用 `--lradj TST` | 無（作者 repo 本身建立在 TSLib 上） |
+| TimeBridge | ICML 2025，Hank0626/TimeBridge 0f9a83f | `--period`、`--num_p`、`--ia/pd/ca_layers`；訓練用 `--loss TFMAE --vali_loss MSE` | 拿掉注意力熱圖繪圖；cointegrated attention 的通道補齊改用實際的時間標記數（原程式固定 4，只適用每小時資料） |
+| DUET | KDD 2025，decisionintelligence/DUET dcc6e67 | `--num_experts`、`--duet_k`、`--CI`；TFB 用 `--loss Huber` 或 MAE | 專家負載平衡損失放在 `model.aux_loss`；RevIN、series_decomp 用 TSLib 版本（相同） |
+
+共用流程的新增（`exp/exp_long_term_forecasting.py`、`utils/tools.py`、`run.py`）：`--loss Huber/TFMAE`、`--loss_weight arctan`、`--vali_loss`（驗證與 early stopping 另用一種損失）、`--lradj sigmoid` 與 `TST`（每個 batch 更新的 one-cycle，`--pct_start`）、模型的 `aux_loss` 屬性。未知的 `--lradj` 現在會直接報錯，以前是在第一個 epoch 結束時才出現 NameError。
+
+限制：
+- 只支援長期與短期預測。
+- DUET 的論文數字來自 TFB 的評測協定：整份檔案 6:2:2 切分、滾動評測、搜尋過的回看長度，和 TSLib 的協定不同，所以沒有放進論文對照。
+- 沒有直接執行作者 repo 的程式做數值比對（只做逐行對照與單元測試）。
+
 ## 任務支援及限制
 
 [跨任務測試](../tests/test_model_tasks.py)檢查輸出形狀、有限值與反向傳播。以下記錄目前封裝的限制。

@@ -26,6 +26,12 @@ def adjust_learning_rate(optimizer, epoch, args):
         lr_adjust = {epoch: args.learning_rate if epoch < 3 else args.learning_rate * (0.9 ** ((epoch - 3) // 1))}
     elif args.lradj == "cosine":
         lr_adjust = {epoch: args.learning_rate /2 * (1 + math.cos(epoch / args.train_epochs * math.pi))}
+    elif args.lradj == 'sigmoid':  # xPatch: warm-up then slow decay
+        k, smooth, w = 0.5, 10, 10
+        lr_adjust = {epoch: args.learning_rate / (1 + np.exp(-k * (epoch - w)))
+                     - args.learning_rate / (1 + np.exp(-k / smooth * (epoch - w * smooth)))}
+    else:
+        raise ValueError('unknown --lradj {}'.format(args.lradj))
     if epoch in lr_adjust.keys():
         lr = lr_adjust[epoch]
         for param_group in optimizer.param_groups:

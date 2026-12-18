@@ -101,8 +101,15 @@ def build_parser():
     parser.add_argument('--patience', type=int, default=3, help='early stopping patience')
     parser.add_argument('--learning_rate', type=float, default=0.0001, help='optimizer learning rate')
     parser.add_argument('--des', type=str, default='test', help='exp description')
-    parser.add_argument('--loss', type=str, default='MSE', help='loss function: MSE, MAE or SmoothL1')
-    parser.add_argument('--lradj', type=str, default='type1', help='learning rate schedule: constant, segrnn, type1, type2, type3, cosine')
+    parser.add_argument('--loss', type=str, default='MSE', help='loss function: MSE, MAE, SmoothL1, Huber or TFMAE')
+    parser.add_argument('--vali_loss', type=str, default='', help='loss for validation / early stopping; empty = same as --loss')
+    parser.add_argument('--loss_weight', type=str, default='none', choices=['none', 'arctan'],
+                        help='weight over the horizon applied to the loss (xPatch: arctan)')
+    parser.add_argument('--huber_delta', type=float, default=0.5, help='Huber loss delta (DUET/TFB: 0.5)')
+    parser.add_argument('--tf_alpha', type=float, default=0.35, help='TFMAE: weight of the frequency term (TimeBridge)')
+    parser.add_argument('--lradj', type=str, default='type1',
+                        help='learning rate schedule: constant, segrnn, type1, type2, type3, cosine, sigmoid, TST (one-cycle per batch)')
+    parser.add_argument('--pct_start', type=float, default=0.3, help='TST schedule: fraction of steps spent warming up')
     parser.add_argument('--use_amp', action='store_true', help='use automatic mixed precision training', default=False)
 
     # GPU
@@ -185,6 +192,40 @@ def build_parser():
     parser.add_argument('--cnn_freeze', type=int, default=0, help='CNN: 1 = keep the filters fixed')
     # Graph (node graphs from the GUI, see layers/graph_spec.py)
     parser.add_argument('--graph_spec', type=str, default=None, help='Graph: JSON spec written by the GUI server')
+
+    # models added from their authors' code (see doc/model_audit.md, section 5)
+    parser.add_argument('--cycle', type=int, default=0,
+                        help='CycleNet/TQNet: cycle length in steps (24 hourly-daily, 168 weekly, 96 / 144 daily for 15 / 10 min)')
+    parser.add_argument('--model_type', type=str, default='mlp', choices=['linear', 'mlp'], help='CycleNet/SparseTSF backbone')
+    parser.add_argument('--use_revin', type=int, default=1, help='CycleNet/TQNet/xPatch: instance normalisation; 1 on, 0 off')
+    parser.add_argument('--period_len', type=int, default=24, help='SparseTSF/TimeBase: period (segment) length')
+    parser.add_argument('--cut_freq', type=int, default=0, help='FITS: kept frequencies; 0 = (seq_len // base_T + 1) * H_order + 10')
+    parser.add_argument('--base_T', type=int, default=24, help='FITS: base period')
+    parser.add_argument('--H_order', type=int, default=2, help='FITS: harmonic order')
+    parser.add_argument('--basis_num', type=int, default=6, help='TimeBase: number of basis components')
+    parser.add_argument('--use_period_norm', type=int, default=1, help='TimeBase: subtract each period mean')
+    parser.add_argument('--use_orthogonal', type=int, default=1, help='TimeBase: orthogonality loss on the basis')
+    parser.add_argument('--orthogonal_weight', type=float, default=0.2, help='TimeBase: weight of the orthogonality loss')
+    parser.add_argument('--d_core', type=int, default=512, help='SOFTS: dimension of the series core')
+    parser.add_argument('--stride', type=int, default=8, help='xPatch: patch stride')
+    parser.add_argument('--padding_patch', type=str, default='end', help="xPatch: 'end' pads the input by one stride")
+    parser.add_argument('--ma_type', type=str, default='ema', choices=['reg', 'ema', 'dema'], help='xPatch decomposition')
+    parser.add_argument('--xp_alpha', type=float, default=0.3, help='xPatch: EMA / DEMA smoothing factor alpha')
+    parser.add_argument('--xp_beta', type=float, default=0.3, help='xPatch: DEMA smoothing factor beta')
+    parser.add_argument('--begin_order', type=int, default=1, help='TimeKAN: Chebyshev order of the coarsest level')
+    parser.add_argument('--period', type=int, default=24, help='TimeBridge: patch length')
+    parser.add_argument('--num_p', type=int, default=None, help='TimeBridge: patches after down-sampling; default seq_len // period')
+    parser.add_argument('--stable_len', type=int, default=6, help='TimeBridge: moving average length of the patch norm')
+    parser.add_argument('--ia_layers', type=int, default=1, help='TimeBridge: integrated attention layers')
+    parser.add_argument('--pd_layers', type=int, default=1, help='TimeBridge: patch down-sampling layers')
+    parser.add_argument('--ca_layers', type=int, default=0, help='TimeBridge: cointegrated attention layers')
+    parser.add_argument('--attn_dropout', type=float, default=0.15, help='TimeBridge: attention dropout')
+    parser.add_argument('--hidden_size', type=int, default=256, help='DUET: hidden size of the router')
+    parser.add_argument('--num_experts', type=int, default=4, help='DUET: number of linear experts')
+    parser.add_argument('--noisy_gating', type=int, default=1, help='DUET: noisy top-k gating during training')
+    parser.add_argument('--duet_k', type=int, default=1, help='DUET: experts used per sample')
+    parser.add_argument('--CI', type=int, default=1, help='DUET: channel-independent temporal clustering')
+    parser.add_argument('--fc_dropout', type=float, default=0.2, help='DUET: dropout of the output head')
 
     return parser
 

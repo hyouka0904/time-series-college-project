@@ -5,6 +5,8 @@ from utils.metrics import metric
 import torch
 import torch.nn as nn
 from torch import optim
+from torch.optim import lr_scheduler
+import math
 import os
 import time
 import warnings
@@ -34,11 +36,31 @@ class Exp_Long_Term_Forecast(Exp_Basic):
         model_optim = optim.Adam(self.model.parameters(), lr=self.args.learning_rate)
         return model_optim
 
-    def _select_criterion(self):
-        loss = self.args.loss.upper()
+    def _select_criterion(self, name=None):
+        loss = (name or self.args.loss).upper()
         if loss == "SMOOTHL1":  # WPMixer paper
-            return nn.SmoothL1Loss()
-        return nn.L1Loss() if loss == "MAE" else nn.MSELoss()
+            base = nn.SmoothL1Loss()
+        elif loss == "HUBER":  # DUET (TFB uses delta 0.5)
+            base = nn.HuberLoss(delta=getattr(self.args, 'huber_delta', 0.5))
+        elif loss == "TFMAE":  # TimeBridge: (1 - a) * MAE in time + a * MAE of the rFFT along time
+            a = getattr(self.args, 'tf_alpha', 0.35)
+
+            def base(pred, true):
+                f = torch.fft.rfft(pred, dim=1) - torch.fft.rfft(true, dim=1)
+                return (1 - a) * (pred - true).abs().mean() + a * f.abs().mean()
+        else:
+            base = nn.L1Loss() if loss == "MAE" else nn.MSELoss()
+        if getattr(self.args, 'loss_weight', 'none') == 'arctan':
+            # xPatch: weight step i of the horizon by 1 + pi/4 - arctan(i + 1), applied to both sides
+            w = torch.tensor([1 + math.pi / 4 - math.atan(i + 1) for i in range(self.args.pred_len)],
+                             dtype=torch.float32, device=self.device).view(1, -1, 1)
+            return lambda pred, true: base(pred * w, true * w)
+        return base
+
+    def _aux_loss(self):
+        # models with an extra training loss (TimeBase orthogonality, DUET expert balance) leave it in .aux_loss
+        aux = getattr(self.model, 'aux_loss', None)
+        return aux if (aux is not None and self.model.training) else 0.0
  
 
     def vali(self, vali_data, vali_loader, criterion):
@@ -91,6 +113,12 @@ class Exp_Long_Term_Forecast(Exp_Basic):
 
         model_optim = self._select_optimizer()
         criterion = self._select_criterion()
+        vali_criterion = self._select_criterion(getattr(self.args, 'vali_loss', '') or None)
+        scheduler = None
+        if self.args.lradj == 'TST':  # PatchTST-style one-cycle schedule, stepped every batch
+            scheduler = lr_scheduler.OneCycleLR(optimizer=model_optim, steps_per_epoch=train_steps,
+                                                pct_start=self.args.pct_start, epochs=self.args.train_epochs,
+                                                max_lr=self.args.learning_rate)
 
         if self.args.use_amp:
             scaler = torch.cuda.amp.GradScaler()
@@ -123,7 +151,7 @@ class Exp_Long_Term_Forecast(Exp_Basic):
                         penalty = 0.05 * aux.mean()
                     else:
                         outputs = self.model(*inputs)
-                        penalty = 0.0
+                        penalty = self._aux_loss()
                     f_dim = -1 if self.args.features == 'MS' else 0
                     outputs = outputs[:, -self.args.pred_len:, f_dim:]
                     batch_y = batch_y[:, -self.args.pred_len:, f_dim:].to(self.device)
@@ -145,12 +173,14 @@ class Exp_Long_Term_Forecast(Exp_Basic):
                 else:
                     loss.backward()
                     model_optim.step()
+                if scheduler is not None:
+                    scheduler.step()
 
             epoch_times.append(time.time() - epoch_time)
             print("Epoch: {} cost time: {}".format(epoch + 1, epoch_times[-1]))
             train_loss = np.average(train_loss)
-            vali_loss = self.vali(vali_data, vali_loader, criterion)
-            test_loss = self.vali(test_data, test_loader, criterion)
+            vali_loss = self.vali(vali_data, vali_loader, vali_criterion)
+            test_loss = self.vali(test_data, test_loader, vali_criterion)
 
             print("Epoch: {0}, Steps: {1} | Train Loss: {2:.7f} Vali Loss: {3:.7f} Test Loss: {4:.7f}".format(
                 epoch + 1, train_steps, train_loss, vali_loss, test_loss))
@@ -159,7 +189,10 @@ class Exp_Long_Term_Forecast(Exp_Basic):
                 print("Early stopping")
                 break
 
-            adjust_learning_rate(model_optim, epoch + 1, self.args)
+            if scheduler is None:
+                adjust_learning_rate(model_optim, epoch + 1, self.args)
+            else:
+                print('Updating learning rate to {}'.format(scheduler.get_last_lr()[0]))
 
         self._write_cost(setting, epoch_times)
         best_model_path = path + '/' + 'checkpoint.pth'

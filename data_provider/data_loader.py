@@ -19,6 +19,18 @@ warnings.filterwarnings('ignore')
 
 HUGGINGFACE_REPO = "thuml/Time-Series-Library"
 
+CYCLE_MODELS = ('CycleNet', 'TQNet')
+
+
+def add_cycle_index(args, data_stamp, border1, border2):
+    """CycleNet/TQNet: append (row of the whole file) % cycle as a last time-mark column, as their loaders do."""
+    cycle = getattr(args, 'cycle', 0)
+    if cycle <= 0 or getattr(args, 'model', None) not in CYCLE_MODELS:
+        return data_stamp
+    index = (np.arange(border1, border2) % cycle).reshape(-1, 1)
+    return np.concatenate([data_stamp, index.astype(data_stamp.dtype)], axis=1)
+
+
 class Dataset_ETT_hour(Dataset):
     def __init__(self, args, root_path, flag='train', size=None,
                  features='S', data_path='ETTh1.csv',
@@ -104,7 +116,7 @@ class Dataset_ETT_hour(Dataset):
         if self.set_type == 0 and self.args.augmentation_ratio > 0:
             self.data_x, self.data_y, augmentation_tags = run_augmentation_single(self.data_x, self.data_y, self.args)
 
-        self.data_stamp = data_stamp
+        self.data_stamp = add_cycle_index(self.args, data_stamp, border1, border2)
 
     def __getitem__(self, index):
         s_begin = index
@@ -206,7 +218,7 @@ class Dataset_ETT_minute(Dataset):
         if self.set_type == 0 and self.args.augmentation_ratio > 0:
             self.data_x, self.data_y, augmentation_tags = run_augmentation_single(self.data_x, self.data_y, self.args)
 
-        self.data_stamp = data_stamp
+        self.data_stamp = add_cycle_index(self.args, data_stamp, border1, border2)
 
     def __getitem__(self, index):
         s_begin = index
@@ -316,7 +328,7 @@ class Dataset_Custom(Dataset):
         if self.set_type == 0 and self.args.augmentation_ratio > 0:
             self.data_x, self.data_y, augmentation_tags = run_augmentation_single(self.data_x, self.data_y, self.args)
 
-        self.data_stamp = data_stamp
+        self.data_stamp = add_cycle_index(self.args, data_stamp, border1, border2)
 
     def __getitem__(self, index):
         s_begin = index

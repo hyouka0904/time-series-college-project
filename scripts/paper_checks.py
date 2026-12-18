@@ -64,7 +64,58 @@ def cases():
         '--d_model 256 --patch_len 16 --batch_size 64 --learning_rate 0.000242438 --lradj type3 --dropout 0.4 '
         '--patience 12 --train_epochs 30 --use_amp --dwt_level 2 --wp_dfactor 8 --wp_tfactor 5 '
         '--wp_embed_dropout 0.1 --loss SmoothL1 --seed 42')
+    out.update(added_cases())
     return out
+
+
+def added_cases():
+    """Models ported from their authors' code: ETTh1 -> 96 with the authors' ETTh1 script settings.
+    Reference (mse, mae); mae None when the paper reports MSE only. DUET is left out: its paper numbers come
+    from TFB (6:2:2 split on the whole file, rolling evaluation, searched look-back), not TSLib's protocol."""
+    h1 = f'--data ETTh1 --data_path ETTh1.csv {ETT} --pred_len 96'
+    lin = '--lradj type3 --train_epochs 30 --patience 5 --seed 2024'  # Lin et al. repos: type3, seeds 2024-2028
+    spec = {
+        # CycleNet Table 7 (L = 96), scripts/CycleNet/Linear-Input-96/etth1.sh
+        'CycleNet_ETTh1_96_96': ('CycleNet/Linear · ETTh1 96→96 (CycleNet 表 7)', (.378, .391),
+            f'--model CycleNet {h1} --seq_len 96 --label_len 0 --cycle 24 --model_type linear --batch_size 256 '
+            f'--learning_rate 0.01 --dropout 0 {lin}'),
+        # TQNet Table 5 (L = 96), scripts/TQNet/etth1.sh
+        'TQNet_ETTh1_96_96': ('TQNet · ETTh1 96→96 (TQNet 表 5)', (.371, .393),
+            f'--model TQNet {h1} --seq_len 96 --label_len 0 --cycle 24 --d_model 512 --dropout 0.5 --batch_size 256 '
+            f'--learning_rate 0.001 {lin}'),
+        # SparseTSF Table 11 (results after the drop_last fix; the paper gives MSE only), scripts/SparseTSF/linear/etth1.sh
+        'SparseTSF_ETTh1_720_96': ('SparseTSF · ETTh1 720→96 (SparseTSF 表 11，修正後)', (.362, None),
+            f'--model SparseTSF {h1} --seq_len 720 --period_len 24 --model_type linear --batch_size 256 '
+            f'--learning_rate 0.02 --dropout 0.05 {lin}'),
+        # FITS Table 1 = Table 12 at look-back 360, 6th harmonic, forecast-only loss; scripts/FITS/etth1_best.sh
+        'FITS_ETTh1_360_96': ('FITS · ETTh1 360→96 (FITS 表 1／附錄表 12)', (.372, None),
+            f'--model FITS {h1} --seq_len 360 --base_T 24 --H_order 6 --batch_size 64 --learning_rate 0.0005 '
+            '--train_epochs 50 --patience 20 --lradj type3 --seed 514'),
+        # TimeBase Table 10 (input 720), scripts/etth1.sh
+        'TimeBase_ETTh1_720_96': ('TimeBase · ETTh1 720→96 (TimeBase 表 10)', (.349, .384),
+            f'--model TimeBase {h1} --seq_len 720 --period_len 24 --basis_num 6 --orthogonal_weight 0.16 '
+            '--batch_size 64 --learning_rate 0.1 --train_epochs 30 --patience 5 --lradj type3 --seed 2023'),
+        # SOFTS Table 6 (L = 96), scripts/long_term_forecast/ETT_script/SOFTS_ETTh1.sh
+        'SOFTS_ETTh1_96_96': ('SOFTS · ETTh1 96→96 (SOFTS 表 6)', (.381, .399),
+            f'--model SOFTS {h1} --seq_len 96 --e_layers 1 --d_model 256 --d_core 256 --d_ff 256 --dropout 0 '
+            '--learning_rate 0.0003 --lradj cosine --train_epochs 20 --patience 3 --batch_size 32'),
+        # xPatch Table 7 (unified L = 96), scripts/xPatch_unified.sh; arctan-weighted MAE, sigmoid schedule
+        'xPatch_ETTh1_96_96': ('xPatch · ETTh1 96→96 (xPatch 表 7，統一設定)', (.385, .390),
+            f'--model xPatch {h1} --seq_len 96 --patch_len 16 --stride 8 --ma_type ema --xp_alpha 0.3 '
+            '--batch_size 2048 --learning_rate 0.0005 --lradj sigmoid --train_epochs 100 --patience 10 '
+            '--loss MAE --loss_weight arctan'),
+        # TimeKAN Table 1 (L = 96), scripts/ETTh1/ETTh1_96.sh; one-cycle schedule with pct_start 0.2
+        'TimeKAN_ETTh1_96_96': ('TimeKAN · ETTh1 96→96 (TimeKAN 表 1)', (.367, .395),
+            f'--model TimeKAN {h1} --seq_len 96 --label_len 0 --e_layers 2 --down_sampling_layers 2 '
+            '--down_sampling_window 2 --d_model 16 --d_ff 32 --begin_order 0 --learning_rate 0.01 --batch_size 128 '
+            '--train_epochs 10 --patience 10 --lradj TST --pct_start 0.2'),
+        # TimeBridge Table 9 (input 720), scripts/TimeBridge.sh; time + frequency MAE, MSE for validation
+        'TimeBridge_ETTh1_720_96': ('TimeBridge · ETTh1 720→96 (TimeBridge 表 9)', (.350, .389),
+            f'--model TimeBridge {h1} --seq_len 720 --label_len 48 --ia_layers 3 --pd_layers 1 --ca_layers 0 '
+            '--d_model 128 --d_ff 128 --n_heads 8 --dropout 0 --batch_size 64 --learning_rate 0.0002 '
+            '--train_epochs 100 --patience 10 --lradj type1 --loss TFMAE --tf_alpha 0.35 --vali_loss MSE --seed 2023'),
+    }
+    return spec
 
 
 def command(name, args):
@@ -123,11 +174,12 @@ def summary(all_cases):
             continue
         for name, ref, s in items:
             horizon = name.rsplit('_', 1)[1]
+            paper = f'{ref[0]:.3f} / ' + ('—' if ref[1] is None else f'{ref[1]:.3f}')
             if isinstance(s, tuple):
-                rows.append([group, horizon, f'{ref[0]:.3f} / {ref[1]:.3f}', f'{s[0]:.3f} / {s[1]:.3f}',
-                             f'{s[0] - ref[0]:+.3f} / {s[1] - ref[1]:+.3f}'])
+                diff = f'{s[0] - ref[0]:+.3f} / ' + ('—' if ref[1] is None else f'{s[1] - ref[1]:+.3f}')
+                rows.append([group, horizon, paper, f'{s[0]:.3f} / {s[1]:.3f}', diff])
             else:
-                rows.append([group, horizon, f'{ref[0]:.3f} / {ref[1]:.3f}', s or '未跑', ''])
+                rows.append([group, horizon, paper, s or '未跑', ''])
     table = ['| 模型與來源 | 預測長度 | 論文 MSE / MAE | 本機 | 差值 |', '|---|---|---|---|---|']
     table += ['| ' + ' | '.join(map(str, r)) + ' |' for r in rows]
     text = ['# 論文補充對照', '`python scripts/paper_checks.py` 產生。補 [reproduction.md](reproduction.md) 沒有涵蓋的模型與設定；'

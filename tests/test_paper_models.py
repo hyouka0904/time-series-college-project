@@ -136,6 +136,8 @@ def test_real_model_registry(monkeypatch):
 
     monkeypatch.setattr(Koopa.Model, '_get_mask_spectrum', lambda self, args: torch.tensor([1, 2]))
     exclude = set('CNN Graph DWT __init__ Moirai Chronos Chronos2 TimesFM TiRex TimeMoE Sundial'.split())
+    # ported models need model-specific flags (--cycle, ...); tests/test_added_models.py covers them
+    exclude |= set('CycleNet TQNet SparseTSF FITS TimeBase SOFTS xPatch TimeKAN TimeBridge DUET'.split())
     parser = build_parser()
     for path in sorted((Path(__file__).parents[1] / 'models').glob('*.py')):
         name = path.stem
