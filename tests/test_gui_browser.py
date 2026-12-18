@@ -36,12 +36,14 @@ def backend():
     with tempfile.TemporaryDirectory() as d:
         # keep the repo's real result file out: runs already in it are shown as finished without a loss curve
         saved, runs.RESULT_FILE = runs.RESULT_FILE, os.path.join(d, 'result_long_term_forecast.txt')
+        saved_user, runs.dataset_table.USER_DIR = runs.dataset_table.USER_DIR, os.path.join(d, 'user')  # uploads
         httpd, sched = server.serve(port=0, state_dir=d, fake=True, fake_delay=0.05)
         yield f'http://127.0.0.1:{httpd.server_address[1]}/'
         sched.stop()
         httpd.shutdown()
         httpd.server_close()
         runs.RESULT_FILE = saved
+        runs.dataset_table.USER_DIR = saved_user
 
 
 def open_page(browser, url, tour=False, **ctx):
@@ -171,7 +173,12 @@ def test_tour_waits_for_the_user_and_moves_on(browser, backend):
     assert tour_title(page) == '屬性面板'
     page.click('#tourBox [data-t="prev"]')
     assert tour_title(page) == '選取節點'
-    for _ in range(4):
+    page.click('#tourBox [data-t="next"]')
+    page.click('#tourBox [data-t="next"]')
+    assert tour_title(page) == '用自己的資料'
+    page.click('.node:has-text("資料集")')
+    page.wait_for_function("document.querySelector('#tourBox h2').textContent === '產生的指令'")
+    for _ in range(2):
         page.click('#tourBox [data-t="next"]')
     assert tour_title(page) == '排程器'
     page.click('#t-sched')
@@ -187,11 +194,49 @@ def test_tour_on_phone(browser):
     page, errors = open_page(browser, 'file://' + PAGE + '?tour=1', tour=True,
                              viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
     page.wait_for_selector('#tourBox.on')
-    for _ in range(12):
+    for _ in range(14):
         box = page.evaluate("(r => [r.left, r.right, r.top, r.bottom])(document.querySelector('#tourBox').getBoundingClientRect())")
         assert box[0] >= 0 and box[1] <= 390 and box[2] >= 0 and box[3] <= 844, box
         if page.is_visible('#tourBox [data-t="finish"]'):
             break
         page.click('#tourBox [data-t="next"]')
     assert page.evaluate('document.documentElement.scrollWidth') <= 390
+    assert errors == []
+
+
+def test_upload_own_csv(browser, backend, tmp_path):
+    from test_gui import hourly_csv
+    f = tmp_path / 'my-sales.csv'
+    f.write_text(hourly_csv(3000))
+    page, errors = open_page(browser, backend, viewport={'width': 1400, 'height': 900})
+    page.click('.node:has-text("資料集")')
+    page.set_input_files('#upFile', str(f))
+    page.click('[data-act="upload"]')  # no name given: taken from the file name
+    page.wait_for_function("document.querySelector('#f-data')?.value === 'mysales'")
+    assert '3 通道' in page.text_content('#insp')
+    page.click('#t-cmd')
+    page.wait_for_function("document.querySelector('#pvnote')?.textContent.includes('mysales_96_96')")
+    assert '--target y --freq h' in page.text_content('#cmd')
+    page.on('dialog', lambda d: d.accept())
+    page.click('[data-act="deluser"]')
+    page.wait_for_function("document.querySelector('#f-data')?.value !== 'mysales'")
+    assert errors == []
+
+
+def test_results_relative_to_seasonal_naive(browser, backend):
+    tail = '_X_ETTh1_ftM_sl96_pl96_Exp_0'
+    with open(runs.RESULT_FILE, 'a') as f:
+        for mid, m in [('ETTh1_96_96_SNaive_base_s0', 0.5), ('ETTh1_96_96_Naive_base_s0', 1.0),
+                       ('ETTh1_96_96_DLinear_dwt_s2021', 0.4)]:
+            f.write(f'long_term_forecast_{mid}{tail}  \nmse:{m}, mae:0.4, dtw:Not calculated\n\n')
+    page, errors = open_page(browser, backend, viewport={'width': 1400, 'height': 900})
+    page.click('#t-res')
+    page.wait_for_selector('#rm')
+    page.select_option('#rm', 'rel')
+    cells = page.eval_on_selector_all('#p-res table.hm td', 'els => els.map(e => e.textContent)')
+    assert '-20.0%' in cells and '100.0%' in cells  # DLinear dwt 0.4 vs 0.5; Naive 1.0 vs 0.5
+    assert '還沒有' in page.text_content('#rbase')  # other datasets lack baselines
+    page.click('#rbase')
+    page.wait_for_function("document.querySelector('#t-sched').getAttribute('aria-selected') === 'true'")
+    page.wait_for_selector('.job:has-text("基準")')
     assert errors == []

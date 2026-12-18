@@ -69,6 +69,17 @@
 | D3 | 報告修正（要等結果的部分） | T5 跑完後照 `doc/report_review.md` 的 A 改結論：小波的貢獻看 `dwt` 對 `norm`；表格報 3 個 seed 的平均±標準差和 Wilcoxon p 值；頻譜統計和 Spearman ρ；成本數據 | ⬜ |
 | D4 | 新增模型（使用者要求，與專題無關） | 從作者程式移植 CycleNet、TQNet、SparseTSF、FITS、TimeBase、SOFTS、xPatch、TimeKAN、TimeBridge、DUET，見 `doc/model_audit.md` 第五節；`python scripts/paper_checks.py --cases CycleNet TQNet SparseTSF FITS TimeBase SOFTS xPatch TimeKAN TimeBridge` | 🔄 程式與 CPU 測試完成（`tests/test_added_models.py`）；9 個 ETTh1 論文對照排在 P0 seed 2021 之後（GPU）。DUET 的論文數字是 TFB 協定，不放進對照 |
 
+### 功能改進（2026-12-18 使用者要求：參考 GitHub 上同類專案，六項全做，文件與導覽同步）
+
+| # | 任務 | 做法 | 狀態 |
+|---|---|---|---|
+| F1 | Naive / SNaive / Mean 基準與相對指標（參考 darts、GIFT-Eval） | `scripts/baselines.py`；`collect_results.py` 的 `rel_mse`、幾何平均表；GUI 結果比較「相對 SNaive」與「計算基準」 | ✅ 驗證：SNaive 與 DataLoader 逐視窗算的結果一致（ETTh1 96：0.5122）。P0 seed 2021 的觀察：Exchange 幾乎所有模型都輸 SNaive（Naive 更好） |
+| F2 | GUI 上傳自己的 CSV（參考 MATLAB Time Series Modeler） | `scripts/dataset_table.py`、`POST /api/datasets`、資料集節點的上傳區；導覽新增「用自己的資料」 | ✅ CPU 實跑：上傳的 CSV 經 GUI 產生的指令跑完 DLinear-dwt 1 epoch，baselines.py 也能算 |
+| F3 | 實驗設定匯出／匯入（參考 BasicTS 的設定檔） | | ⬜ |
+| F4 | 多 GPU／平行排程（參考 BasicTS） | | ⬜ |
+| F5 | 資料特性面板（參考 TFB） | | ⬜ |
+| F6 | 機率預測（參考 ProbTS） | | ⬜ |
+
 ## 待決事項（需要使用者決定）
 
 - （已決定，2026-12-16）batch/patience：沿用實際值 32/3，改報告文字。

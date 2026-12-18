@@ -202,6 +202,74 @@ class SchedulerTest(unittest.TestCase):
         self.assertEqual(j['runs'][0]['mse'], 0.5)
 
 
+def hourly_csv(rows=2000, cols=('a', 'b', 'y')):
+    import math
+    lines = ['date,' + ','.join(cols)]
+    for i in range(rows):
+        d = f'2020-01-{1 + i // 24 % 28:02d} {i % 24:02d}:00:00' if rows <= 24 * 28 else None
+        d = d or time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(1577836800 + 3600 * i))
+        lines.append(d + ',' + ','.join(f'{math.sin(i / 24 * 6.28 + k):.4f}' for k in range(len(cols))))
+    return '\n'.join(lines) + '\n'
+
+
+class DatasetTest(unittest.TestCase):
+    """Uploaded CSV datasets (scripts/dataset_table.py) and the baseline job."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.saved, runs.dataset_table.USER_DIR = runs.dataset_table.USER_DIR, self.tmp.name
+
+    def tearDown(self):
+        runs.dataset_table.USER_DIR = self.saved
+        self.tmp.cleanup()
+
+    def test_upload_and_run(self):
+        dt = runs.dataset_table
+        e = dt.add('Mine', hourly_csv(3000))
+        self.assertEqual((e['channels'], e['target'], e['freq'], e['period'], e['seq_len']), (3, 'y', 'h', 24, 96))
+        self.assertEqual(e['pred_lens'], [96, 192, 336])  # 720 does not fit the 600-row test split
+        self.assertTrue(os.path.exists(os.path.join(self.tmp.name, 'Mine.csv')))
+        self.assertIn('Mine', runs.meta()['datasets'])
+        n = runs.normalize(cfg(ds__data='Mine', ds__pred=[96]))
+        argv = runs.build_runs(n)[0]['argv']
+        self.assertEqual(argv[argv.index('--data') + 1], 'custom')
+        self.assertEqual(argv[argv.index('--target') + 1], 'y')
+        self.assertEqual(argv[argv.index('--enc_in') + 1], '3')
+        self.assertTrue(argv[argv.index('--root_path') + 1].startswith('..') or 'Mine.csv' in argv)
+        with self.assertRaisesRegex(runs.ConfigError, '沒有完整視窗'):
+            runs.normalize(cfg(ds__data='Mine', ds__pred=[720]))
+        self.assertEqual(runs.dataset_sample('Mine', 'b', 0, 10, root=runs.ROOT)['column'], 'b')
+        dt.remove('Mine')
+        self.assertNotIn('Mine', runs.meta()['datasets'])
+
+    def test_upload_rejects(self):
+        dt = runs.dataset_table
+        for name, text, msg in [('ETTh1', hourly_csv(), '內建'), ('1x', hourly_csv(), '英文字母'), ('a/b', hourly_csv(), '英文字母'),
+                                ('X', 'time,a\n1,2\n', 'date'), ('X', hourly_csv().replace(',0.', ',abc', 1), '不是數值'),
+                                ('X', 'date,a\n2020-01-02,1\n2020-01-01,2\n', '遞增'), ('X', hourly_csv(20), '太短'),
+                                ('X', 'date,a\nnot a date,1\n2020-01-01,2\n', 'date'), ('X', '', '空')]:
+            with self.assertRaisesRegex(dt.DatasetError, msg, msg=name):
+                dt.add(name, text)
+        self.assertEqual(dt.user(), {})
+
+    def test_frequency_inference(self):
+        self.assertEqual(runs.dataset_table.infer_freq(900), ('t', 96))
+        self.assertEqual(runs.dataset_table.infer_freq(600), ('t', 144))
+        self.assertEqual(runs.dataset_table.infer_freq(86400), ('d', 7))
+        self.assertEqual(runs.dataset_table.infer_freq(7 * 86400), ('w', 52))
+        self.assertEqual(runs.dataset_table.infer_freq(30 * 86400), ('m', 12))
+
+    def test_baseline_job(self):
+        with tempfile.TemporaryDirectory() as d:
+            s = Scheduler(d, root=d, fake=True, fake_delay=0.02, autostart=False)
+            j = s.add_baselines(['ETTh1', 'ILI'])
+            self.assertEqual([r['argv'][-1] for r in j['runs']], ['ETTh1', 'ILI'])
+            self.assertEqual(j['runs'][0]['argv'][1], 'scripts/baselines.py')
+            with self.assertRaises(runs.ConfigError):
+                s.add_baselines(['nope'])
+            s.stop()
+
+
 class HttpTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -263,6 +331,24 @@ class HttpTest(unittest.TestCase):
         self.assertNotIn('paused', self.call('/api/state')[1])  # no global pause any more
         self.assertEqual(self.call('/api/scheduler', {'paused': True})[0], 404)
         self.assertEqual(self.call(f'/api/jobs/{job["id"]}/delete', {})[0], 200)
+
+    def test_dataset_upload_and_baselines(self):
+        saved, runs.dataset_table.USER_DIR = runs.dataset_table.USER_DIR, os.path.join(self.tmp.name, 'user')
+        try:
+            code, e = self.call('/api/datasets', {'name': 'Up', 'csv': hourly_csv(3000)})
+            self.assertEqual(code, 201)
+            self.assertEqual(e['channels'], 3)
+            self.assertIn('Up', self.call('/api/meta')[1]['datasets'])
+            code, err = self.call('/api/datasets', {'name': '../x', 'csv': hourly_csv()})
+            self.assertEqual(code, 400)
+            code, j = self.call('/api/baselines', {'datasets': ['Up']})
+            self.assertEqual((code, j['runs']), (201, 1))
+            self.assertEqual(self.call('/api/baselines', {'datasets': 'Up'})[0], 400)
+            self.call(f'/api/jobs/{j["id"]}/delete', {})
+            self.assertEqual(self.call('/api/datasets/Up/delete', {})[0], 200)
+            self.assertEqual(self.call('/api/datasets/Up/delete', {})[0], 404)
+        finally:
+            runs.dataset_table.USER_DIR = saved
 
     def test_request_guards(self):
         self.assertEqual(self.call('/api/jobs', {'cfg': CFG}, ctype='text/plain')[0], 400)  # no cross-site form posts

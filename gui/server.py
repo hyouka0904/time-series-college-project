@@ -23,6 +23,8 @@ from scheduler import Scheduler  # noqa: E402
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static')
 MAX_BODY = 1 << 20
+MAX_UPLOAD = 256 << 20   # CSV text sent to /api/datasets
+DS_ACTION = re.compile(r'^/api/datasets/([A-Za-z][A-Za-z0-9]{0,31})/delete$')
 JOB_ACTION = re.compile(r'^/api/jobs/([0-9a-f]{8})/(pause|resume|delete|retry|move)$')
 
 
@@ -52,11 +54,11 @@ def make_handler(sched, info):
             host = (self.headers.get('Host') or '').rsplit(':', 1)[0].strip('[]')
             return host in info['hosts']
 
-        def _body(self):
+        def _body(self, limit=MAX_BODY):
             if not (self.headers.get('Content-Type') or '').startswith('application/json'):
                 raise ValueError('Content-Type 必須是 application/json')
             n = int(self.headers.get('Content-Length') or 0)
-            if n > MAX_BODY:
+            if n > limit:
                 raise ValueError('請求太大')
             return json.loads(self.rfile.read(n) or b'{}')
 
@@ -111,7 +113,21 @@ def make_handler(sched, info):
                 return self._err(HTTPStatus.FORBIDDEN, 'bad host')
             path = urlparse(self.path).path
             try:
-                body = self._body()
+                body = self._body(MAX_UPLOAD if path == '/api/datasets' else MAX_BODY)
+                if path == '/api/datasets':
+                    e = runs.dataset_table.add(body.get('name'), body.get('csv'), body.get('target') or None,
+                                               body.get('seq_len') or None)
+                    return self._send(201, {'name': body['name'], **e})
+                m = DS_ACTION.match(path)
+                if m:
+                    runs.dataset_table.remove(m[1])
+                    return self._send(200, {'ok': True})
+                if path == '/api/baselines':
+                    names = body.get('datasets')
+                    if not isinstance(names, list) or not names or len(names) > 50:
+                        raise runs.ConfigError('要給資料集清單')
+                    job = sched.add_baselines([str(x) for x in names])
+                    return self._send(201, {'id': job['id'], 'runs': len(job['runs'])})
                 if path == '/api/preview':
                     rs = runs.build_runs(runs.normalize(body.get('cfg')), info['no_gpu'], sched.graph_dir)
                     return self._send(200, {'runs': [{'mid': r['mid'], 'cmd': 'python ' + shlex.join(r['argv'])} for r in rs]})
@@ -130,7 +146,7 @@ def make_handler(sched, info):
                     else:
                         sched.move_job(jid, body.get('to', 0))
                     return self._send(200, {'ok': True})
-            except runs.ConfigError as e:
+            except (runs.ConfigError, runs.dataset_table.DatasetError) as e:
                 return self._err(400, str(e))
             except KeyError:
                 return self._err(404, '找不到這個實驗')

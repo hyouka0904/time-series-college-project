@@ -56,6 +56,7 @@ main{overflow:hidden;display:grid;grid-template-columns:190px minmax(0,1fr) 270p
 #insp h2{font:800 22px/1.1 "Sofia Sans Condensed",sans-serif;margin:0 0 4px}
 #insp label{display:block;font-size:13px;color:var(--mute);margin:12px 0 4px}
 #insp input,#insp select{width:100%;min-height:40px;font-size:16px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--node)}
+#insp .upl{border-top:1px solid var(--line);margin-top:14px;padding-top:10px}
 #insp .row{display:flex;gap:6px;flex-wrap:wrap}
 #insp .row label{display:flex;align-items:center;gap:6px;margin:0;color:var(--ink);font-size:14px;min-height:36px}
 #insp .row input{width:auto;min-height:0}
@@ -220,6 +221,7 @@ const T={
    p:{data:{t:'sel',o:()=>Object.keys(DS),v:'ETTh1',l:'資料集'},seq_len:{t:'num',v:96,l:'輸入長度 seq_len'},
       pred:{t:'multi',o:p=>plOf(p.data),v:[96,192,336,720],l:'預測長度 pred_len'},features:{t:'sel',o:['M','MS'],v:'M',l:'features'}},
    sum:p=>`${p.data} · ${DS[p.data]} 通道 · L=${p.seq_len}`,
+   ui:n=>dsPanel(n),
    io:n=>({o:{x:btc(+n.p.seq_len,DS[n.p.data])},e:{}})},
  norm:{cat:'前處理',c:'--c-pre',name:'Instance Norm',ins:[['x','輸入']],outs:[['x','正規化']],p:{},sum:()=>'每樣本每通道 mean/std',io:pass},
  dwt:{cat:'前處理',c:'--c-pre',name:'DWT 分解',ins:[['x','輸入']],outs:[['a','近似 cA'],['d','細節 cD']],
@@ -422,6 +424,7 @@ function inspector(A){
     h+=`<div class="shapes"><strong>形狀</strong>`+t.ins.map(([p,l])=>`<div>入 ${l}<code class="${E[p]?'bad':''}">${esc(I[p]?fmt(I[p]):'未接，需要 '+(N[p]||'?'))}</code></div>`).join('')
       +t.outs.map(([p,l])=>`<div>出 ${l}<code>${esc(fmt(O[p]))}</code></div>`).join('')+`<p class="note">B 是 batch。P = 第一個勾選的 pred_len（${sh.X.P}）；其他預測長度在排程時各自檢查。</p></div>`;
     if(t.doc)h+=`<p class="note">${esc(t.doc)}</p>`;
+    if(t.ui)h+=t.ui(n);
     if(t.tab)h+=`<p><button data-open="${t.tab}">打開「${t.name}」面板</button></p>`}
   h+=`<div class="issues"><strong>檢查</strong><ul>${A.issues.length?A.issues.map(([k,m,fx])=>`<li class="${k}">${k==='e'?'錯誤：':k==='w'?'注意：':'說明：'}${esc(m)}${fx&&S.edges.some(e=>e.b+'|'+e.bp===fx)?` <button class="fixb" data-fix="${fx}">建議轉換</button>`:''}</li>`).join(''):'<li>圖形完整，形狀都對得上</li>'}</ul></div>`;
   box.innerHTML='<button class="close mob" data-close>關閉</button>'+h;
@@ -432,6 +435,7 @@ $('#insp').addEventListener('change',e=>{const k=e.target.dataset.k,n=byId(S.sel
   if(n.type==='dataset'&&k==='data'){n.p.pred=[...plOf(n.p.data)];n.p.seq_len=SEQ[n.p.data]||96}
   render()});
 $('#insp').addEventListener('click',e=>{if(e.target.dataset.close!=null)return $('#insp').classList.remove('show');const o=e.target.dataset.open;if(o)tab(o);
+  const act=e.target.dataset.act;if(act==='upload')return upload();if(act==='deluser')return delUser(e.target.dataset.name);
   const fx=e.target.dataset.fix;if(fx){const ed=S.edges.find(x=>x.b+'|'+x.bp===fx),r=e.target.getBoundingClientRect();
     if(ed)suggest({a:ed.a,ap:ed.ap,b:ed.b,bp:ed.bp},analyse().sh.err[ed.b][ed.bp],r.left-200,r.bottom+6,ed)}});
 
@@ -562,6 +566,27 @@ let LIVE=false,META=null;
 async function api(path,body){const r=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||`${r.status} ${r.statusText}`);return d}
 
+// ---------- own datasets (CSV upload, live mode) ----------
+function setMeta(m){META=m;for(const k of Object.keys(DS))delete DS[k];
+  for(const[k,v]of Object.entries(m.datasets)){DS[k]=v.channels;PL[k]=v.pred_lens;SEQ[k]=v.seq_len}}
+function dsPanel(n){const m=META?.datasets?.[n.p.data];
+  const info=m?.user?`<p class="note">自己上傳的資料：${m.rows} 列、${m.channels} 欄，目標欄 <code>${esc(m.target)}</code>，週期 ${m.period} 步（SNaive 用）。切 70/10/20 和 TSLib 的 custom 資料相同。</p>
+    <p><button data-act="deluser" data-name="${esc(n.p.data)}">刪除資料集 ${esc(n.p.data)}</button></p>`:'';
+  if(!LIVE)return`<div class="upl"><strong>用自己的資料</strong><p class="note">上傳 CSV 需要連上後端（<code>python gui/server.py</code>）。格式：第一欄 <code>date</code>，其他欄是數值。</p></div>`;
+  return`${info}<div class="upl"><strong>上傳自己的 CSV</strong><p class="note">第一欄叫 <code>date</code>（時間遞增），其他欄都是數值、沒有空值；最後一欄當目標（MS 用）。頻率和週期自動判斷。</p>
+    <label for="upFile">檔案</label><input id="upFile" type="file" accept=".csv,text/csv">
+    <label for="upName">名稱（英文字母開頭的英數字）</label><input id="upName" maxlength="32" placeholder="例如 MySales">
+    <p><button data-act="upload" class="pri">上傳並使用</button></p></div>`}
+async function upload(){const f=$('#upFile')?.files?.[0],name=$('#upName').value.trim()||(f?.name||'').replace(/\.csv$/i,'').replace(/[^A-Za-z0-9]/g,'').replace(/^[^A-Za-z]+/,'');
+  if(!f)return toast('先選一個 CSV 檔');if(f.size>256*2**20)return toast('檔案超過 256 MB');
+  try{const e=await api('/api/datasets',{name,csv:await f.text()});setMeta(await api('/api/meta'));
+    const n=S.nodes.find(x=>x.type==='dataset');if(n){snap();n.p.data=name;n.p.pred=[...plOf(name)];n.p.seq_len=SEQ[name]}
+    render();toast(`已加入 ${name}：${e.rows} 列、${e.channels} 欄、頻率 ${e.freq}`)}catch(err){toast('上傳失敗：'+err.message)}}
+async function delUser(name){if(!confirm(`刪除資料集 ${name}？（檔案會從 dataset/user/ 移除，結果檔不受影響）`))return;
+  try{await api(`/api/datasets/${encodeURIComponent(name)}/delete`,{});setMeta(await api('/api/meta'));
+    const n=S.nodes.find(x=>x.type==='dataset');if(n&&n.p.data===name){n.p.data=Object.keys(DS)[0];n.p.pred=[...plOf(n.p.data)];n.p.seq_len=SEQ[n.p.data]||96}
+    render();toast('已刪除 '+name)}catch(err){toast('刪除失敗：'+err.message)}}
+
 // ---------- scheduler ----------
 const SCH={jobs:[],sel:null,run:null,drag:null,log:null};let jseq=1,rs=11;
 const rnd=()=>(rs=(rs*16807)%2147483647)/2147483647;
@@ -657,7 +682,7 @@ const R={ETTh1:[[.506,.687],[.460,.468],[.630,.467],[.954,.671],[.465,.450]],ETT
  Exchange:[[.506,.490],[.340,.377],[.473,.368],[1.350,.522],[.364,.358]],ILI:[[3.139,2.862],[4.454,4.548],[6.438,4.458],[4.754,2.586],[2.964,2.796]],
  Weather:[[.387,.281],[.265,.273],[.243,.251],[.615,.265],[.267,.266]]};
 const RB=['Autoformer','DLinear','TSMixer','Transformer','iTransformer'];
-const RSV={a:'dwt',b:'base',data:null};
+const RSV={a:'dwt',b:'base',mode:'pair',data:null};
 function heat(rows,cols,get,la,lb){const cell=(b,d)=>{if(b==null||d==null)return'<td class="note">—</td>';const ch=d/b-1,a=Math.min(1,Math.abs(ch)/.6);
     const col=ch<0?`color-mix(in srgb,#1a9a6b ${a*70}%,transparent)`:`color-mix(in srgb,#ff4a1c ${a*70}%,transparent)`;
     return`<td style="background:${col}" title="${lb} ${b} → ${la} ${d}">${(ch*100).toFixed(1)}%</td>`};
@@ -667,10 +692,21 @@ async function res(force){const p=$('#p-res');
     <div style="max-width:380px"><p><strong>綠色 = DWT 比 baseline 好。</strong>示範模式：這是 114 上專題報告表 3.1／3.2 的四個預測長度平均，修正前的程式碼、單一 seed。</p><p class="note">連上後端後，這裡改讀結果檔，可以選任兩個變體比較。</p></div></div>`;return}
   if(!RSV.data||force)try{RSV.data=await api('/api/summary')}catch(e){p.innerHTML=`<p>${esc(e.message)}</p>`;return}
   const D=RSV.data,dss=Object.keys(D),bbs=META.backbones,vs=META.variants,sel=(id,v)=>`<select id="${id}">${vs.map(x=>`<option ${x===v?'selected':''}>${x}</option>`).join('')}</select>`;
-  p.innerHTML=`<div class="ctl"><label for="ra">比較</label>${sel('ra',RSV.a)}<label for="rb">相對於</label>${sel('rb',RSV.b)}<button id="rr">重新讀取</button></div>`+
-    (dss.length?`<div class="flex">${heat(dss,bbs,(k,b)=>[D[k]?.[b]?.[RSV.b],D[k]?.[b]?.[RSV.a]],RSV.a,RSV.b)}<div style="max-width:380px"><p><strong>綠色 = ${esc(RSV.a)} 比 ${esc(RSV.b)} 好。</strong>每格是所有預測長度與 seed 的平均 test MSE。</p><p class="note">只算 run_matrix 預設設定的 run（model_id 沒有 _cfg- 標籤）。顯著性檢定用 collect_results.py。</p></div></div>`
+  const rel=RSV.mode==='rel',noBase=Object.keys(DS).filter(k=>!D[k]?.SNaive),BL=['Naive','Mean'];
+  const table=rel?heat(dss,[...bbs,...BL],(k,b)=>[D[k]?.SNaive?.base,D[k]?.[b]?.[BL.includes(b)?'base':RSV.a]],RSV.a,'SNaive')
+    :heat(dss,bbs,(k,b)=>[D[k]?.[b]?.[RSV.b],D[k]?.[b]?.[RSV.a]],RSV.a,RSV.b);
+  const text=rel?`<p><strong>綠色 = ${esc(RSV.a)} 比季節性 naive（SNaive：重複上一個週期）好。</strong>紅色代表訓練出來的模型還輸給不用訓練的基準。Naive、Mean 兩欄是另外兩個基準本身。</p>
+      <p class="note">週期比 seq_len 長的資料（Weather 144 &gt; 96、ILI 52 &gt; 36）SNaive 退回 Naive。跨資料集的幾何平均在 collect_results.py 的 summary.md。</p>`
+    :`<p><strong>綠色 = ${esc(RSV.a)} 比 ${esc(RSV.b)} 好。</strong>每格是所有預測長度與 seed 的平均 test MSE。</p><p class="note">只算 run_matrix 預設設定的 run（model_id 沒有 _cfg- 標籤）。顯著性檢定用 collect_results.py。</p>`;
+  p.innerHTML=`<div class="ctl"><label for="rm">檢視</label><select id="rm"><option value="pair" ${rel?'':'selected'}>兩個變體互比</option><option value="rel" ${rel?'selected':''}>相對 SNaive 基準</option></select>
+    <label for="ra">比較</label>${sel('ra',RSV.a)}${rel?'':`<label for="rb">相對於</label>${sel('rb',RSV.b)}`}<button id="rr">重新讀取</button>
+    <button id="rbase" title="Naive / SNaive / Mean：不用訓練，幾秒算完">計算基準${noBase.length?`（${noBase.length} 個資料集還沒有）`:''}</button></div>`+
+    (dss.length?`<div class="flex">${table}<div style="max-width:380px">${text}</div></div>`
       :'<p>結果檔裡還沒有符合命名規則的 run。跑完排程後回來按「重新讀取」。</p>');
-  p.querySelector('#ra').onchange=e=>{RSV.a=e.target.value;res()};p.querySelector('#rb').onchange=e=>{RSV.b=e.target.value;res()};p.querySelector('#rr').onclick=()=>res(true)}
+  p.querySelector('#rm').onchange=e=>{RSV.mode=e.target.value;res()};
+  p.querySelector('#ra').onchange=e=>{RSV.a=e.target.value;res()};p.querySelector('#rb')?.addEventListener('change',e=>{RSV.b=e.target.value;res()});p.querySelector('#rr').onclick=()=>res(true);
+  p.querySelector('#rbase').onclick=async()=>{const want=noBase.length?noBase:Object.keys(DS);
+    try{const j=await api('/api/baselines',{datasets:want});toast(`已排入基準計算：${want.length} 個資料集`);await poll();tab('sched')}catch(e){toast(e.message)}}}
 
 // ---------- wavelet view: real single-level DWT, on dataset columns when live ----------
 const WV={haar:[[.7071067811865476,.7071067811865476]],db2:[[-.12940952255092145,.22414386804185735,.836516303737469,.48296291314469025]]};
@@ -752,10 +788,11 @@ const TOUR=[
   {sel:'#pal',title:'元件庫',body:'資料、前處理（DWT、CNN、Norm）、backbone、重建與工具。拖到畫布上，或點一下就會加進圖裡；從節點右側的圓點拉線到另一個節點左側的圓點就能連線。',todo:'拖曳或點一下任一個元件',start:t=>{t.n0=nodeCount()},done:t=>nodeCount()>t.n0},
   {sel:'#cv',title:'選取節點',body:'點節點可以選取並看它的設定；拖曳可以移動，滾輪或雙指可以縮放畫布。',todo:'點一下畫布上的任一個節點',start:t=>{t.hit=false;t.h=e=>{if(e.target.closest('.node'))t.hit=true};world.addEventListener('pointerdown',t.h,true)},done:t=>t.hit,end:t=>world.removeEventListener('pointerdown',t.h,true)},
   {sel:()=>vis($('#insp'))?$('#insp'):$('#inspBtn'),title:'屬性面板',body:'選取的節點的參數在這裡改：backbone、通道數、小波、d_model 等。每次修改都會重新檢查形狀。手機上按「屬性」打開。'},
+  {sel:()=>world.querySelector(`.node[data-id="${S.nodes.find(n=>n.type==='dataset')?.id}"]`),title:'用自己的資料',body:'資料集節點選內建資料集，或在屬性面板下方上傳自己的 CSV（第一欄 date，其他欄數值；連上後端才能用）。頻率、週期和預測長度會自動判斷，之後就和內建資料一樣排程。',todo:'點一下「資料集」節點',done:()=>byId(S.sel)?.type==='dataset'},
   {sel:'#dock',title:'產生的指令',body:'這張圖對應的 run.py 指令。和標準的 DWT/CNN 包裝相同的圖會用固定模型名稱，其他圖用 Graph 模型；連上後端時由伺服器再驗證一次。',start:()=>tab('cmd')},
   {sel:'#run',title:'加入排程',body:'把這張圖的每個預測長度都排進佇列。連上 gui/server.py 會真的訓練；直接開 HTML 檔是示範模式，只會模擬。'},
   {sel:'#t-sched',title:'排程器',body:'一次跑一個工作，可以看進度、日誌，暫停或刪除。',todo:'點「排程器」分頁',done:()=>$('#t-sched').getAttribute('aria-selected')==='true'},
-  {sel:'#tabs',title:'看結果',body:'「結果比較」列出各變體的 MSE/MAE，「小波視覺化」看 DWT 拆出的子頻段，「預測檢視」比較預測和真實值。'},
+  {sel:'#tabs',title:'看結果',body:'「結果比較」可以兩個變體互比，或和不用訓練的基準（SNaive：重複上一個週期）比，按「計算基準」幾秒就算好；「小波視覺化」看 DWT 拆出的子頻段，「預測檢視」比較預測和真實值。'},
   {title:'完成！',body:'右上角的「導覽」可以隨時再看一次。祝實驗順利。',last:true},
 ];
 const TB=$('#tourBox'),SP=$('#tourSpot');
@@ -804,8 +841,7 @@ function tourAuto(){const q=new URLSearchParams(location.search).get('tour');
 // ---------- start ----------
 (async()=>{
   try{META=await api('/api/meta');LIVE=!!META.live}catch{}
-  if(LIVE){for(const k of Object.keys(DS))delete DS[k];
-    for(const[k,v]of Object.entries(META.datasets)){DS[k]=v.channels;PL[k]=v.pred_lens;SEQ[k]=v.seq_len}
+  if(LIVE){setMeta(META);
     BB.splice(0,BB.length,...META.backbones);
     $('#mode').textContent=META.fake?'已連線：模擬執行（--fake）':META.no_gpu?'已連線：實際執行（CPU）':'已連線：實際執行';
     await poll();setInterval(poll,1000)}

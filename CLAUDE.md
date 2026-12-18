@@ -79,7 +79,8 @@ python -u run.py --task_name long_term_forecast --is_training 1 \
 
 python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --dry_run   # list the experiment matrix
 python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --keep_going
-python scripts/dwt_vs_cnn/collect_results.py                    # -> results_dwt_vs_cnn/
+python scripts/baselines.py [--datasets ETTh1]                   # Naive / SNaive / Mean on TSLib's test windows -> result file
+python scripts/dwt_vs_cnn/collect_results.py                    # -> results_dwt_vs_cnn/ (adds rel_mse vs SNaive)
 
 # upstream example scripts: list / filter / override without editing the .sh files
 python scripts/run_script.py scripts/long_term_forecast/ETT_script --list
@@ -108,6 +109,8 @@ Flow: `run.py` parses every argument (one flat argparse namespace shared by all 
 - `layers/MultiRes_Branch.py`: shared `ResolutionBranch` (copies args with the sub-band `seq_len`/`pred_len`, clamps `label_len`, builds the decoder input, passes no time marks), `InstanceNorm`, and the backbone whitelist `SUPPORTED_BACKBONES`.
 - Backbones differ in built-in normalisation: `iTransformer` and TSMixer (RevIN, `--use_norm 1`) already normalise per instance; DLinear, Transformer and Autoformer do not. That is why the `norm` variant exists in every comparison.
 - Behind the CNN wrapper the backbone input requires grad, so a backbone must not modify `x_enc` in place (`x_enc /= stdev` broke backward; fixed in iTransformer, PatchTST, TimeMixer). `tests/test_multires.py::test_backward` runs every backbone through both wrappers.
+- `scripts/dataset_table.py` is the one dataset table (`spec(name)`, `table()`): built-ins from `run_matrix.DATASETS` plus CSVs uploaded through the GUI into `dataset/user/` (`index.json`; tests point `USER_DIR` at a temp folder). User datasets run as `--data custom` with `--target`/`--freq`. Don't name a module `datasets` under `scripts/`: it would shadow HuggingFace `datasets`, which `data_loader.py` imports.
+- `scripts/baselines.py` scores Naive / SNaive / Mean with the real test Dataset (same windows and scaling as run.py) and writes them as `<ds>_<seq>_<pred>_<Method>_base_s0`; `collect_results.add_relative` divides by SNaive. The GUI shows them in 結果比較 (相對 SNaive) and queues them as a scheduler job (`Scheduler.add_baselines`).
 - `run_matrix.py` and `paper_checks.py` delete a finished run's checkpoint and `pred.npy`/`true.npy` (`scripts/artifacts.py`; `--keep_artifacts` keeps them). Rerunning the same `run_matrix.py` command only runs what is missing from `result_long_term_forecast.txt`, which is how failed runs are retried. `--preset` overwrites `--datasets`/`--seeds`/... given on the command line.
 
 ### GUI (`gui/`)

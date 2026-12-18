@@ -9,8 +9,10 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'scripts', 'dwt_vs_cnn'))
-sys.path.insert(1, ROOT)
-from run_matrix import BACKBONES, DATASETS, VARIANTS  # noqa: E402
+sys.path.insert(1, os.path.join(ROOT, 'scripts'))
+sys.path.insert(2, ROOT)
+from run_matrix import BACKBONES, VARIANTS  # noqa: E402
+import dataset_table  # noqa: E402  (built-in + uploaded datasets)
 from layers import graph_spec  # noqa: E402  (pure Python)
 
 RESULT_FILE = 'result_long_term_forecast.txt'
@@ -41,8 +43,13 @@ def _num(v, name, kind=int, lo=None, hi=None):
 
 def meta():
     """Dataset / backbone tables for the frontend."""
+    ds = {}
+    for k in dataset_table.table():
+        s = dataset_table.spec(k)
+        ds[k] = {'channels': s['channels'], 'seq_len': s['seq_len'], 'pred_lens': s['pred_lens'], 'user': s['user'],
+                 'period': s['period'], 'rows': s['rows'], 'target': s['target'] if s['user'] else None}
     return {
-        'datasets': {k: {'channels': ch, 'seq_len': sl, 'pred_lens': pl} for k, (_, _, _, ch, sl, _, pl) in DATASETS.items()},
+        'datasets': ds,
         'backbones': BACKBONES,
         'variants': list(VARIANTS),
         'wavelets': list(WAVELETS),
@@ -60,7 +67,7 @@ def normalize(cfg):
     if not isinstance(cfg, dict):
         raise ConfigError('缺少設定')
     ds, tr, bb = cfg.get('ds') or {}, cfg.get('tr') or {}, cfg.get('bb') or {}
-    if ds.get('data') not in DATASETS:
+    if ds.get('data') not in dataset_table.table():
         raise ConfigError(f'不認得的資料集：{ds.get("data")!r}')
     if cfg.get('graph') is not None:
         return _from_graph(cfg, ds, tr)
@@ -107,7 +114,7 @@ def _common(ds, tr):
         raise ConfigError('至少要一個 seed')
     if ds.get('features', 'M') not in ('M', 'MS'):
         raise ConfigError('features 只能是 M 或 MS')
-    return dict(
+    n = dict(
         ds=ds['data'], features=ds.get('features', 'M'),
         seq_len=_num(ds.get('seq_len'), 'seq_len', int, 4, 10000),
         preds=sorted({_num(p, 'pred_len', int, 1, 10000) for p in preds}),
@@ -117,13 +124,20 @@ def _common(ds, tr):
         patience=_num(tr.get('patience', 3), 'patience', int, 1, 1000),
         seeds=[_num(s, 'seed', int, 0, 2**31 - 1) for s in seeds],
     )
+    rows = dataset_table.spec(n['ds'])['rows']
+    if rows:  # uploaded data: TSLib's 70/10/20 split must leave a window in every split
+        train, test = int(rows * 0.7), int(rows * 0.2)
+        for pl in n['preds']:
+            if train - n['seq_len'] - pl < 1 or test - pl < 1:
+                raise ConfigError(f'{n["ds"]} 只有 {rows} 列：seq_len={n["seq_len"]}、pred_len={pl} 切 70/10/20 後沒有完整視窗')
+    return n
 
 
 def _from_graph(cfg, ds, tr):
     n = _common(ds, tr)
     try:
         spec = graph_spec.clean(cfg['graph'])
-        graph_spec.check(spec, n['seq_len'], DATASETS[n['ds']][3], n['preds'], n['features'] == 'MS')
+        graph_spec.check(spec, n['seq_len'], dataset_table.spec(n['ds'])['channels'], n['preds'], n['features'] == 'MS')
     except graph_spec.SpecError as e:
         raise ConfigError(str(e))
     st = graph_spec.standard(spec)
@@ -176,7 +190,8 @@ def build_runs(n, no_gpu=False, graph_dir=None):
 
     Graph-model configs point at <graph_dir>/<spec hash>.json; write it with write_spec() before running.
     """
-    root, file, data, ch, _, _, _ = DATASETS[n['ds']]
+    d = dataset_table.spec(n['ds'])
+    root, file, data, ch = d['root'], d['file'], d['data'], d['channels']
     t = tag(n)
     out = []
     for seed in n['seeds']:
@@ -200,9 +215,22 @@ def build_runs(n, no_gpu=False, graph_dir=None):
                 argv += ['--wavelet', n['wavelet']]
             if n['variant'].startswith('cnn'):
                 argv += ['--cnn_kernel', str(n['cnn_kernel'])] + (['--cnn_freeze', '1'] if n['cnn_freeze'] else [])
+            if d['user']:  # built-in custom sets use run.py's defaults (target OT, freq h)
+                argv += ['--target', d['target'], '--freq', d['freq']]
             if no_gpu:
                 argv.append('--no_use_gpu')
             out.append({'mid': mid, 'pl': pl, 's': seed, 'argv': argv})
+    return out
+
+
+def baseline_runs(names, no_gpu=False):
+    """One scripts/baselines.py run per dataset (Naive / SNaive / Mean on every standard horizon)."""
+    table = dataset_table.table()
+    out = []
+    for name in names:
+        if name not in table:
+            raise ConfigError(f'不認得的資料集：{name!r}')
+        out.append({'mid': f'baselines_{name}', 'pl': 0, 's': 0, 'argv': ['-u', 'scripts/baselines.py', '--datasets', name]})
     return out
 
 
@@ -237,6 +265,7 @@ def lookup(mid, done):
 
 def summary(root=ROOT):
     """Mean test MSE per dataset / backbone / variant over horizons and seeds (untagged runs only)."""
+    # baselines.py runs (Naive / SNaive / Mean, variant base, seed 0) come out as their own backbones
     pat = re.compile(r'^long_term_forecast_([A-Za-z0-9]+)_\d+_\d+_([A-Za-z]+)_(dwt_nonorm|cnn_rand|plain|base|norm|dwt|cnn)_s\d+_(?!cfg-)')
     acc = {}
     for setting, (mse, _) in finished(root).items():
@@ -264,9 +293,10 @@ def forecast(setting, sample, channel, root=ROOT):
 def dataset_sample(name, column, start, length, root=ROOT):
     """A slice of one column of a dataset CSV (for the wavelet view)."""
     import csv
-    if name not in DATASETS:
+    if name not in dataset_table.table():
         raise KeyError(name)
-    path = os.path.join(root, DATASETS[name][0], DATASETS[name][1])
+    s = dataset_table.spec(name)
+    path = os.path.join(root, s['root'], s['file'])
     if not os.path.exists(path):
         raise FileNotFoundError(path)
     start, length = max(0, int(start)), max(8, min(int(length), 4096))

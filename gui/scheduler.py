@@ -12,7 +12,8 @@ import threading
 import time
 import uuid
 
-from runs import EPOCH_RE, ITER_RE, METRIC_RE, ROOT, SETTING_RE, build_runs, finished, lookup, normalize, write_spec
+from runs import (EPOCH_RE, ITER_RE, METRIC_RE, ROOT, SETTING_RE, baseline_runs, build_runs, finished, lookup, normalize,
+                  write_spec)
 
 POSIX = os.name == 'posix'
 FAKE_RUN = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fake_run.py')
@@ -91,6 +92,19 @@ class Scheduler:
                'g': graph if isinstance(graph, str) and len(graph) < 500_000 else '',
                'ds': n['ds'], 'seq': n['seq_len'], 'bb': n['backbone'], 'variant': n['variant'],
                'epochs': n['epochs'], 'paused': False, 'runs': runs, 'added': time.time()}
+        with self.lock:
+            self.jobs.append(job)
+            self._save()
+        return job
+
+    def add_baselines(self, names):
+        """A job that scores Naive / SNaive / Mean (scripts/baselines.py) on each dataset; no training."""
+        runs = baseline_runs(names, self.no_gpu)
+        for r in runs:
+            r.update(st='wait', ep=0, it=0, tl=[], vl=[], mse=None, mae=None, setting=None, err='')
+        job = {'id': uuid.uuid4().hex[:8], 'name': '基準：' + '、'.join(names)[:70], 'g': '', 'ds': names[0], 'seq': 0,
+               'bb': 'Naive/SNaive/Mean', 'variant': 'baseline', 'epochs': 1, 'paused': False, 'runs': runs,
+               'added': time.time()}
         with self.lock:
             self.jobs.append(job)
             self._save()

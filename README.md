@@ -147,9 +147,13 @@ python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --dry_run
 python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --keep_going
 # 各資料集的頻率特性（細節頻段能量占比等）：results_dwt_vs_cnn/spectral.csv
 python scripts/dwt_vs_cnn/spectral_stats.py
-# 彙整成表格（含 Wilcoxon 檢定、參數量／每 epoch 秒數、增益與高頻占比的相關）
+# 不用訓練的基準：Naive（重複最後一個值）、SNaive（重複上一個週期）、Mean，用 TSLib 相同的測試視窗與標準化
+python scripts/baselines.py [--datasets ETTh1 ILI]
+# 彙整成表格（含 Wilcoxon 檢定、參數量／每 epoch 秒數、增益與高頻占比的相關、相對 SNaive 的幾何平均）
 python scripts/dwt_vs_cnn/collect_results.py
 ```
+
+基準的 model_id 是 `<資料集>_<seq>_<pred>_<Naive|SNaive|Mean>_base_s0`，和其他 run 寫在同一個結果檔。`collect_results.py` 把每個 run 的 MSE/MAE 除以同資料集、同預測長度的 SNaive（`rel_mse`、`rel_mae`，小於 1 才算贏過基準），再取幾何平均（GIFT-Eval、M4 OWA 的做法）。週期：一天以下的取樣用一天的步數，日資料用 7、週資料用 52、月資料用 12；週期比 seq_len 長時（Weather 144 > 96、ILI 52 > 36）SNaive 退回 Naive。
 
 要跑的任務清單見 `HANDOFF.md`。
 
@@ -160,7 +164,10 @@ python gui/server.py --open      # http://127.0.0.1:8765，沒有 CUDA 時自動
 python gui/server.py --fake      # 不跑訓練，用模擬的 run 試介面
 ```
 
-在畫布上拖元件、接線（形狀相同才接得上，接不上會建議插入的形狀工具），按「加入排程」。排程器一次跑一個 run，可以暫停、調整順序、看 loss 曲線與 log；結果比較、小波視覺化、預測檢視讀的是本機的結果檔與資料集。佇列存在 `gui_state/`，重開伺服器會接著排。直接用瀏覽器打開 `gui/static/index.html` 是示範模式（資料是模擬的）。
+在畫布上拖元件、接線（形狀相同才接得上，接不上會建議插入的形狀工具），按「加入排程」。排程器一次跑一個 run，可以暫停、調整順序、看 loss 曲線與 log；結果比較、小波視覺化、預測檢視讀的是本機的結果檔與資料集。佇列存在 `gui_state/`，重開伺服器會接著排。直接用瀏覽器打開 `gui/static/index.html` 是示範模式（資料是模擬的）。第一次打開會跳出互動導覽，可以跳過；右上角「導覽」可以再看一次（網址加 `?tour=0` 不顯示）。
+
+- **自己的資料**：點資料集節點，在屬性面板下方上傳 CSV（第一欄 `date` 且時間遞增，其他欄都是數值、沒有空值；最後一欄當目標）。檔案存到 `dataset/user/<名稱>.csv`，`dataset/user/index.json` 記下欄數、頻率、週期、預設 seq_len 與放得下的預測長度。執行時當成 TSLib 的 `custom` 資料（切 70/10/20），指令多帶 `--target`、`--freq`。
+- **基準**：「結果比較」選「相對 SNaive 基準」，看每個模型比季節性 naive 好多少；「計算基準」會排一個 `scripts/baselines.py` 工作，幾秒就跑完。
 
 跟固定包裝器（base、norm、dwt、dwt_nonorm、cnn、cnn_rand）結構相同的圖照原本的 `--model DWT/CNN` 跑，model_id 也跟 `run_matrix.py` 一樣。其他的圖（各頻段不同 backbone、形狀工具、串接多個 DWT/CNN、backbone 指定輸出長度等）用通用的 `models/Graph.py` 跑：伺服器把圖存成 `gui_state/graphs/<雜湊>.json`，指令是 `--model Graph --graph_spec <檔案>`，model_id 是 `<資料集>_<seq>_<pred>_<backbone 或 Mixed>_graph_s<seed>_cfg-g<雜湊前 8 碼>`。形狀規則在 `layers/graph_spec.py`（網頁裡有同樣的一份），每個預測長度都會檢查。
 
