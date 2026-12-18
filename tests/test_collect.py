@@ -30,6 +30,38 @@ def test_parse_results_and_cost():
     assert c.params.item() == 3800 and c.epochs.item() == 7
 
 
+def test_relative_to_seasonal_naive():
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'scripts'))
+    import baselines
+    lines = [f'long_term_forecast_ETTh1_96_96_DLinear_dwt_s1{TAIL}  \nmse:0.4, mae:0.4\n\n',
+             f'long_term_forecast_ETTh1_96_96_DLinear_dwt_s2{TAIL}  \nmse:0.1, mae:0.4\n\n',
+             f'long_term_forecast_ETTh1_96_192_DLinear_dwt_s1{TAIL}  \nmse:0.9, mae:0.4\n\n']
+    for m, v in (('SNaive', 0.8), ('Naive', 1.6)):
+        lines.append(f'{baselines.setting("ETTh1", 96, 96, m, "ETTh1", "M")[1]}  \nmse:{v}, mae:0.8\n\n')
+    df = cr.add_relative(cr.parse(write(''.join(lines))))
+    assert set(df.backbone) == {'DLinear', 'SNaive', 'Naive'}
+    r = df.set_index(['backbone', 'pred_len', 'seed'])['rel_mse']
+    assert r[('DLinear', 96, 1)] == 0.5 and r[('Naive', 96, 0)] == 2.0
+    assert r[('DLinear', 192, 1)] != r[('DLinear', 192, 1)]  # no SNaive at 192: NaN
+    assert abs(cr.geomean(df[df.backbone == 'DLinear'].rel_mse) - 0.25) < 1e-9  # sqrt(0.5 * 0.125)
+
+
+def test_baseline_predictions():
+    import numpy as np
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'scripts'))
+    import baselines
+    x = np.arange(10, dtype=float).reshape(1, 10, 1)
+    assert baselines.predict('Naive', x, 3, 4).ravel().tolist() == [9, 9, 9]
+    assert baselines.predict('SNaive', x, 6, 4).ravel().tolist() == [6, 7, 8, 9, 6, 7]
+    assert baselines.predict('SNaive', x, 2, 12).ravel().tolist() == [9, 9]  # period > seq_len: Naive
+    assert baselines.predict('Mean', x, 2, 4).ravel().tolist() == [4.5, 4.5]
+    series = np.arange(20, dtype=float)[:, None]
+    mse, mae = baselines.score(series, 20 - 5 - 2 + 1, 5, 2, 'Naive', None, 'M')
+    assert mse == (1 + 4) / 2 and mae == 1.5
+
+
 if __name__ == '__main__':
-    test_parse_results_and_cost()
-    print('ok test_parse_results_and_cost')
+    for name, fn in list(globals().items()):
+        if name.startswith('test_'):
+            fn()
+            print('ok', name)

@@ -7,6 +7,9 @@ Turn result_long_term_forecast.txt (written by run_matrix.py runs) into tables.
 Writes <out>/runs.csv (one row per run, with cost columns when cost_long_term_forecast.txt exists),
 <out>/summary.csv (mean/std over seeds) and <out>/summary.md (MSE per dataset x backbone x variant,
 change vs base, paired win counts with a Wilcoxon signed-rank p-value, and a cost table).
+Training-free baselines from scripts/baselines.py (model_id `<ds>_<seq>_<pred>_<Naive|SNaive|Mean>_base_s0`)
+appear as their own backbones; when SNaive is there, every run also gets rel_mse / rel_mae (its score divided by
+SNaive's on the same dataset and horizon, < 1 beats it) and summary.md a geometric-mean table of rel_mse.
 If <out>/spectral.csv exists (spectral_stats.py), the summary also correlates the DWT gain over
 `norm` with each dataset's high-frequency energy share.
 """
@@ -25,6 +28,26 @@ COST_RE = re.compile(r'params:(?P<params>\d+) epoch_s:(?P<epoch_s>[\d.]+) epochs
                      r'peak_mem_mb:(?P<peak_mem_mb>[\d.]+)')
 
 KEY = ['dataset', 'pred_len', 'backbone', 'variant', 'seed']
+BASELINES = ('Naive', 'SNaive', 'Mean')
+REFERENCE = 'SNaive'
+
+
+def add_relative(df, ref=REFERENCE):
+    """rel_mse / rel_mae against baseline `ref` on the same dataset and pred_len (NaN where it is missing)."""
+    base = df[(df['backbone'] == ref) & (df['variant'] == 'base')].groupby(['dataset', 'pred_len'])[['mse', 'mae']].mean()
+    if base.empty:
+        return df
+    base = base.rename(columns={'mse': 'ref_mse', 'mae': 'ref_mae'}).reset_index()
+    out = df.merge(base, on=['dataset', 'pred_len'], how='left')
+    out['rel_mse'] = out['mse'] / out['ref_mse']
+    out['rel_mae'] = out['mae'] / out['ref_mae']
+    return out.drop(columns=['ref_mse', 'ref_mae'])
+
+
+def geomean(x):
+    import numpy as np
+    x = x.dropna()
+    return float(np.exp(np.log(x).mean())) if len(x) else float('nan')
 
 
 def ident(m):
@@ -89,6 +112,7 @@ def main():
     cost = parse_cost(a.cost_file)
     if not cost.empty:
         df = df.merge(cost, on=KEY, how='left')
+    df = add_relative(df)
     df.to_csv(os.path.join(a.out, 'runs.csv'), index=False)
 
     keys = ['dataset', 'backbone', 'variant', 'pred_len']
@@ -117,6 +141,14 @@ def main():
                     pv = wilcoxon(d).pvalue if len(pair) >= 6 and (d != 0).any() else float('nan')
                     lines.append(f'- {v} vs {ref}: {(d < 0).sum()}/{len(pair)} wins, '
                                  f'median change {(pair[v] / pair[ref] - 1).median():+.1%}, p={pv:.3g}')
+
+    if 'rel_mse' in df:
+        rel = df.groupby(['dataset', 'backbone', 'variant'])['rel_mse'].agg(geomean).reset_index()
+        t = rel.pivot_table(index=['backbone', 'variant'], columns='dataset', values='rel_mse')
+        t['all'] = rel.groupby(['backbone', 'variant'])['rel_mse'].agg(geomean)
+        lines += ['', f'## MSE relative to {REFERENCE} (geometric mean over horizons and seeds; < 1 beats it)', '',
+                  'Datasets whose period is longer than seq_len (Weather 144 > 96, ILI 52 > 36) fall back to Naive.', '',
+                  t.sort_values('all').to_markdown(floatfmt='.3f'), '']
 
     if 'params' in df:
         c = df.groupby(['backbone', 'variant'])[['params', 'epoch_s', 'peak_mem_mb']].median()
