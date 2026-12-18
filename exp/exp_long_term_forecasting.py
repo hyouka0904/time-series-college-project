@@ -259,11 +259,25 @@ class Exp_Long_Term_Forecast(Exp_Basic):
                 f_dim = -1 if self.args.features == 'MS' else 0
                 outputs = outputs[:, -self.args.pred_len:, :]
                 batch_y = batch_y[:, -self.args.pred_len:, :].to(self.device)
+                inverse = test_data.scale and self.args.inverse
+                if prob:
+                    qt = pm.quantiles(levels).detach()  # [B, P, C, Q], on the device
+                    if not inverse:  # metrics on the device; only the central interval goes to the CPU
+                        qt, yt = qt[:, :, f_dim:].float(), batch_y[:, :, f_dim:, None].float()
+                        lv = torch.tensor(levels, device=qt.device)
+                        d = yt - qt
+                        pin += torch.maximum(lv * d, (lv - 1) * d).sum(dim=(0, 1, 2)).double().cpu().numpy()
+                        q_lo, q_hi = qt[..., levels.index(lo_l)], qt[..., levels.index(hi_l)]
+                        cover += ((yt[..., 0] >= q_lo) & (yt[..., 0] <= q_hi)).sum().item()
+                        width += (q_hi - q_lo).sum().item()
+                        count += q_lo.numel()
+                        q_los.append(q_lo.cpu().numpy())
+                        q_his.append(q_hi.cpu().numpy())
+                    else:
+                        qs = qt.cpu().numpy()
                 outputs = outputs.detach().cpu().numpy()
                 batch_y = batch_y.detach().cpu().numpy()
-                if prob:
-                    qs = pm.quantiles(levels).detach().cpu().numpy()  # [B, P, C, Q]
-                if test_data.scale and self.args.inverse:
+                if inverse:
                     shape = batch_y.shape
 
                     def inv(a, shape=shape):
@@ -274,7 +288,7 @@ class Exp_Long_Term_Forecast(Exp_Basic):
                     if prob:
                         qs = np.stack([inv(qs[..., k]) for k in range(qs.shape[-1])], -1)
                     batch_y = test_data.inverse_transform(batch_y.reshape(shape[0] * shape[1], -1)).reshape(shape)
-                if prob:
+                if prob and inverse:  # same metrics in the original units
                     qs, yt = qs[:, :, f_dim:], batch_y[:, :, f_dim:, None]
                     lv = np.asarray(levels)
                     d = yt - qs

@@ -216,7 +216,7 @@ def test_upload_own_csv(browser, backend, tmp_path):
     assert '3 通道' in page.text_content('#insp')
     page.click('#t-cmd')
     page.wait_for_function("document.querySelector('#pvnote')?.textContent.includes('mysales_96_96')")
-    assert '--target y --freq h' in page.text_content('#cmd')
+    assert '--target=y --freq h' in page.text_content('#cmd')
     page.on('dialog', lambda d: d.accept())
     page.click('[data-act="deluser"]')
     page.wait_for_function("document.querySelector('#f-data')?.value !== 'mysales'")
@@ -266,6 +266,16 @@ def test_export_import_and_replay(browser, backend, tmp_path):
     page.evaluate("window.TSGUI.importExp(JSON.stringify({format:'tsgui-experiment',version:1,graph:{nodes:[{id:'n1',type:'evil'}],edges:[]}}))")
     assert '不認得的節點' in page.text_content('#toast')
     assert page.evaluate('document.querySelectorAll(".node").length') == n_nodes
+    # values of the wrong type are replaced, never rendered as HTML
+    bad = {'format': 'tsgui-experiment', 'version': 1, 'graph': {'nodes': [
+        {'id': 'n1', 'type': 'dataset', 'x': 'zz', 'y': 0, 'p': {'data': 'ETTh1', 'seq_len': '<b>x</b>', 'pred': ['<img src=x onerror=alert(1)>', 96]}},
+        {'id': 'n2', 'type': 'trainer', 'x': 300, 'y': 0, 'p': {'prob': '<script>', 'seeds': 7}}], 'edges': []}}
+    page.evaluate('o => window.TSGUI.importExp(JSON.stringify(o))', bad)
+    page.wait_for_function('document.querySelectorAll(".node").length === 2')
+    assert page.evaluate('document.querySelectorAll("#world img, #p-sched img").length') == 0
+    assert '<b>' not in page.inner_html('#world')
+    page.click('.node:has-text("訓練 / 評估")')
+    assert page.input_value('#f-prob') == '點預測'
     assert errors == []
     # the same file runs without the GUI and gives the commands the server previewed
     sys.path.insert(0, os.path.join(ROOT, 'scripts'))

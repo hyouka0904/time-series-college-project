@@ -235,8 +235,15 @@ class Scheduler:
             env['CUDA_VISIBLE_DEVICES'] = str(device)
         log = open(self.log_path(run), 'w', encoding='utf-8')
         log.write('$ ' + ' '.join(cmd[1:]) + '\n')
-        proc = subprocess.Popen(cmd, cwd=self.root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                text=True, encoding='utf-8', errors='replace', bufsize=1, start_new_session=POSIX)
+        try:
+            proc = subprocess.Popen(cmd, cwd=self.root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    text=True, encoding='utf-8', errors='replace', bufsize=1, start_new_session=POSIX)
+        except OSError as e:  # otherwise the run would stay 'run' with no process behind it
+            log.write(f'could not start: {e}\n')
+            log.close()
+            run.update(st='fail', err=f'could not start: {e}', token=None)
+            self._save()
+            return
         self.active[slot] = (proc, job, run)
         threading.Thread(target=self._read, args=(proc, run, token, log, slot), daemon=True).start()
         self._save()

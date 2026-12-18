@@ -80,6 +80,13 @@ def done_ids(result_file):
 PROB_TAGS = {'quantile': 'pq', 'gaussian': 'pg', 'student_t': 'pt'}  # same tags as the GUI (gui/runs.py:tag)
 
 
+def is_done(model_id, finished):
+    """Whether the result file has `model_id`. A tagged id (`<id>_cfg-...`, e.g. --prob_head or the GUI) starts with
+    the plain one, so it must not count as the plain run."""
+    prefix = f'long_term_forecast_{model_id}_'
+    return any(s.startswith(prefix) and not s[len(prefix):].startswith('cfg-') for s in finished)
+
+
 def build_cmd(ds, pl, bb, var, seed, a):
     root, file, data, ch, sl, ll, _ = DATASETS[ds]
     prob = getattr(a, 'prob_head', None)
@@ -130,13 +137,15 @@ def main():
     if a.preset:
         for k, v in PRESETS[a.preset].items():
             setattr(a, k, v)
+    if a.per_gpu < 1:
+        p.error('--per_gpu must be at least 1')
 
     finished = done_ids(a.result_file)
     jobs = []
     for ds, bb, var, seed in itertools.product(a.datasets, a.backbones, a.variants, a.seeds):
         for pl in (a.pred_lens or DATASETS[ds][6]):
             model_id, cmd = build_cmd(ds, pl, bb, var, seed, a)
-            if any(s.startswith(f'long_term_forecast_{model_id}_') for s in finished):
+            if is_done(model_id, finished):
                 continue
             jobs.append((model_id, cmd))
 

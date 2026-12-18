@@ -230,7 +230,8 @@ def build_runs(n, no_gpu=False, graph_dir=None):
             if n['variant'].startswith('cnn'):
                 argv += ['--cnn_kernel', str(n['cnn_kernel'])] + (['--cnn_freeze', '1'] if n['cnn_freeze'] else [])
             if d['user']:  # built-in custom sets use run.py's defaults (target OT, freq h)
-                argv += ['--target', d['target'], '--freq', d['freq']]
+                # one token: a column named like '-x' must not look like an option to argparse
+                argv += [f'--target={d["target"]}', '--freq', d['freq']]
             if no_gpu:
                 argv.append('--no_use_gpu')
             out.append({'mid': mid, 'pl': pl, 's': seed, 'argv': argv})
@@ -241,7 +242,7 @@ def baseline_runs(names, no_gpu=False):
     """One scripts/baselines.py run per dataset (Naive / SNaive / Mean on every standard horizon)."""
     table = dataset_table.table()
     out = []
-    for name in names:
+    for name in dict.fromkeys(names):  # drop duplicates, keep order
         if name not in table:
             raise ConfigError(f'不認得的資料集：{name!r}')
         out.append({'mid': f'baselines_{name}', 'pl': 0, 's': 0, 'argv': ['-u', 'scripts/baselines.py', '--datasets', name]})

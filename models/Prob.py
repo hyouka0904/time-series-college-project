@@ -84,6 +84,11 @@ class Model(nn.Module):
             self._dist = (self.head_kind, mu, sigma, nu, sd)
         return mu
 
+    @property
+    def aux_loss(self):
+        """The wrapped model's extra training loss (TimeBase, DUET), which the training loop adds."""
+        return getattr(self.inner, 'aux_loss', None)
+
     # ---------- training ----------
     def prob_loss(self, y, f_dim=0):
         """Loss of the last forward's distribution against y [B, P, C'] (C' = the channels the loop scores)."""
@@ -118,10 +123,16 @@ class Model(nn.Module):
         p = torch.tensor(levels, device=mu.device, dtype=mu.dtype)
         if kind == 'gaussian':
             return mu.unsqueeze(-1) + sigma.unsqueeze(-1) * math.sqrt(2) * torch.erfinv(2 * p - 1)
-        # Student-t has no closed-form icdf in torch: sort samples and interpolate (torch.quantile caps the size)
-        draws = torch.sort(torch.distributions.StudentT(nu, mu, sigma).sample((samples,)), dim=0).values
+        # Student-t has no closed-form icdf in torch: sort samples and interpolate (torch.quantile caps the size).
+        # Channels go in chunks so samples x batch x horizon x channels stays small (ECL: 321 channels).
         pos = p * (samples - 1)
-        lo, frac = pos.floor().long(), pos - pos.floor()
+        lo, frac = pos.floor().long(), (pos - pos.floor()).view(-1, 1, 1, 1)
         hi = torch.clamp(lo + 1, max=samples - 1)
-        q = draws[lo] * (1 - frac).view(-1, 1, 1, 1) + draws[hi] * frac.view(-1, 1, 1, 1)   # [Q, B, P, C]
-        return q.permute(1, 2, 3, 0)
+        step = max(1, 8_000_000 // (samples * mu.shape[0] * mu.shape[1]))
+        out = []
+        for c in range(0, mu.shape[2], step):
+            sl = slice(c, c + step)
+            draws = torch.sort(torch.distributions.StudentT(nu[:, :, sl], mu[:, :, sl], sigma[:, :, sl]).sample((samples,)),
+                               dim=0).values
+            out.append(draws[lo] * (1 - frac) + draws[hi] * frac)                               # [Q, B, P, c]
+        return torch.cat(out, -1).permute(1, 2, 3, 0)

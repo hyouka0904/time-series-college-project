@@ -853,10 +853,18 @@ function importExp(text){let o;try{o=JSON.parse(text)}catch{return toast('不是
   const nodes=[],ids=new Set();
   for(const n of g.nodes){const t=T[n?.type];if(!t||typeof n.id!=='string'||!/^n\d+$/.test(n.id)||ids.has(n.id))return toast('檔案裡有不認得的節點：'+esc(n?.type));
     const p={};for(const[k,d]of Object.entries(t.p))p[k]=n.p?.[k]??(d.t==='multi'?[...d.v]:d.v);  // unknown keys are dropped
-    nodes.push({id:n.id,type:n.type,x:+n.x||0,y:+n.y||0,p});ids.add(n.id)}
+    for(const[k,d]of Object.entries(t.p)){  // a shared file is untrusted: every value must have the type the editor gives it
+      const opts=()=>typeof d.o==='function'?d.o(p):d.o;
+      if(d.t==='num'){const v=Number(p[k]);p[k]=Number.isFinite(v)?v:d.v}
+      else if(d.t==='multi'){const o=opts().map(Number),v=Array.isArray(p[k])?p[k].map(Number).filter(x=>o.includes(x)):[];p[k]=v.length?[...new Set(v)]:[...d.v]}
+      else if(d.t==='sel'){if(!(n.type==='dataset'&&k==='data')&&!opts().some(o=>String(o)===String(p[k])))p[k]=d.v;else if(typeof d.v==='number')p[k]=Number(p[k])}
+      else p[k]=String(p[k]).slice(0,200)}
+    if(n.type==='dataset'&&typeof p.data!=='string')p.data=String(p.data);
+    nodes.push({id:n.id,type:n.type,x:Number.isFinite(+n.x)?+n.x:0,y:Number.isFinite(+n.y)?+n.y:0,p});ids.add(n.id)}
   const edges=g.edges.filter(e=>ids.has(e?.a)&&ids.has(e?.b)&&T[nodes.find(n=>n.id===e.a).type].outs.some(x=>x[0]===e.ap)&&T[nodes.find(n=>n.id===e.b).type].ins.some(x=>x[0]===e.bp))
     .map(e=>({a:e.a,ap:e.ap,b:e.b,bp:e.bp}));
   let warn='';const d=nodes.find(n=>n.type==='dataset');
+  if(d&&d.p.data in DS){const ok=plOf(d.p.data);d.p.pred=d.p.pred.filter(x=>ok.includes(x));if(!d.p.pred.length)d.p.pred=[...ok]}
   if(d&&!(d.p.data in DS)){warn=`資料集 ${d.p.data} 不在這台機器上${o.dataset?.user?'（是上傳的資料，請先上傳同名 CSV）':''}，暫時改成 ${Object.keys(DS)[0]}`;d.p.data=Object.keys(DS)[0];d.p.pred=[...plOf(d.p.data)]}
   else if(d&&o.dataset?.sha256&&META?.datasets?.[d.p.data]?.sha256&&o.dataset.sha256!==META.datasets[d.p.data].sha256)warn=`注意：${d.p.data} 的內容和匯出時不同（SHA-256 不符）`;
   snap();loadGraph(JSON.stringify({nodes,edges}));S.sel=null;render();fit();

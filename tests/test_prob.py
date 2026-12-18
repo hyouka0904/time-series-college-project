@@ -99,3 +99,12 @@ def test_collect_parses_probabilistic_lines(tmp_path):
     df = cr.parse(str(f)).set_index('variant')
     assert df.loc['base+pq', 'crps'] == 0.31 and df.loc['base+pq', 'cov_nominal'] == 0.8
     assert df.loc['base', 'crps'] != df.loc['base', 'crps']  # NaN for point runs
+
+
+def test_inner_aux_loss_is_passed_on_and_student_t_chunks():
+    m = make('student_t')
+    m.inner.aux_loss = torch.tensor(0.25)
+    assert m.aux_loss is m.inner.aux_loss  # TimeBase / DUET keep their extra loss inside Prob
+    m(*batch())
+    q = m.quantiles([0.1, 0.5, 0.9], samples=100_000)  # forces several channel chunks
+    assert q.shape == (4, 24, 7, 3) and (q[..., 1:] >= q[..., :-1]).all()

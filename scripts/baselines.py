@@ -48,7 +48,7 @@ def test_data(name, seq_len, pred_len, features):
     s = dataset_table.spec(name)
     argv = ['--task_name', 'long_term_forecast', '--is_training', '0', '--model_id', 'baseline', '--model', 'DLinear',
             '--root_path', os.path.join(ROOT, s['root']), '--data_path', s['file'], '--data', s['data'],
-            '--features', features, '--target', s['target'], '--seq_len', str(seq_len),
+            '--features', features, f'--target={s["target"]}', '--seq_len', str(seq_len),
             '--label_len', str(seq_len // 2), '--pred_len', str(pred_len)]
     if s['freq']:
         argv += ['--freq', s['freq']]
@@ -59,8 +59,10 @@ def test_data(name, seq_len, pred_len, features):
     return np.asarray(ds.data_x, dtype=np.float64), len(ds)
 
 
-def score(series, n, seq_len, pred_len, method, period, features, chunk=4096):
-    """MSE / MAE over all n test windows; with MS only the last (target) column is scored, as in the test loop."""
+def score(series, n, seq_len, pred_len, method, period, features, max_elems=20_000_000):
+    """MSE / MAE over all n test windows; with MS only the last (target) column is scored, as in the test loop.
+    Windows are scored in chunks of at most `max_elems` values (ECL / Traffic at 720 steps would need gigabytes)."""
+    chunk = max(1, max_elems // ((seq_len + pred_len) * series.shape[1]))
     se = ae = count = 0.0
     for start in range(0, n, chunk):
         idx = np.arange(start, min(n, start + chunk))

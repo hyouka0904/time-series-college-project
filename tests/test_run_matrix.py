@@ -33,3 +33,10 @@ def test_failure_stops_new_runs_unless_keep_going(tmp_path):
     assert failed == ['r0'] and not (tmp_path / 'r1').exists()
     failed = run_matrix.run_all(jobs(tmp_path, [3, 0, 4]), [None], args(tmp_path))
     assert failed == ['r0', 'r2'] and (tmp_path / 'r1').exists()
+
+
+def test_tagged_runs_do_not_count_as_the_plain_run():
+    done = {'long_term_forecast_ETTh1_96_96_DLinear_base_s1_cfg-pq_Prob_ETTh1_x'}
+    assert not run_matrix.is_done('ETTh1_96_96_DLinear_base_s1', done)
+    assert run_matrix.is_done('ETTh1_96_96_DLinear_base_s1_cfg-pq', done)
+    assert run_matrix.is_done('ETTh1_96_96_DLinear_base_s1', done | {'long_term_forecast_ETTh1_96_96_DLinear_base_s1_DLinear_x'})

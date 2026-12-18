@@ -83,6 +83,16 @@ def test_prune_removes_quantile_arrays(tmp_path):
     prune(cmd, root=tmp_path)
     assert sorted(os.listdir(d)) == ['metrics.npy']
 
+def test_baseline_chunks_do_not_change_scores():
+    import numpy as np
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'scripts'))
+    import baselines
+    series = np.random.default_rng(0).normal(size=(500, 3))
+    n = 500 - 24 - 12 + 1
+    a = baselines.score(series, n, 24, 12, 'SNaive', 6, 'M')
+    b = baselines.score(series, n, 24, 12, 'SNaive', 6, 'M', max_elems=200)  # two windows per chunk
+    assert np.allclose(a, b)
+
 if __name__ == '__main__':
     for name, fn in list(globals().items()):
         if name.startswith('test_'):

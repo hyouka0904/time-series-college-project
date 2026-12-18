@@ -60,7 +60,10 @@ def make_handler(sched, info):
             n = int(self.headers.get('Content-Length') or 0)
             if n > limit:
                 raise ValueError('請求太大')
-            return json.loads(self.rfile.read(n) or b'{}')
+            body = json.loads(self.rfile.read(n) or b'{}')
+            if not isinstance(body, dict):
+                raise ValueError('請求內容要是 JSON 物件')
+            return body
 
         def _run_of(self, q):
             j = sched.find(q.get('job', [''])[0])
@@ -107,6 +110,8 @@ def make_handler(sched, info):
                 return self._err(404, '找不到')
             except FileNotFoundError:
                 return self._err(404, '檔案不存在（資料集或結果還沒產生）')
+            except Exception as e:  # anything else (a broken CSV in traits, ...): say so instead of dropping the connection
+                return self._err(500, f'{type(e).__name__}: {e}')
             self._err(404, 'not found')
 
         # ---------- POST ----------
@@ -157,6 +162,8 @@ def make_handler(sched, info):
                 return self._err(404, '找不到這個實驗')
             except (ValueError, json.JSONDecodeError) as e:
                 return self._err(400, str(e))
+            except Exception as e:
+                return self._err(500, f'{type(e).__name__}: {e}')
             self._err(404, 'not found')
 
     return Handler

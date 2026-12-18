@@ -11,6 +11,7 @@ import json
 import os
 import re
 import sys
+import threading
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'scripts', 'dwt_vs_cnn'))
@@ -21,6 +22,9 @@ NAME_RE = re.compile(r'^[A-Za-z][A-Za-z0-9]{0,31}$')  # goes into model_id, whic
 MAX_ROWS, MAX_COLS = 2_000_000, 2000
 # TSLib time-feature frequency codes (utils/timefeatures.py) by sampling interval in seconds
 FREQS = [(1, 's'), (60, 't'), (3600, 'h'), (86400, 'd'), (7 * 86400, 'w'), (28 * 86400, 'm'), (365 * 86400, 'a')]
+
+
+_LOCK = threading.Lock()  # the GUI server is threaded: index.json is read-modify-written
 
 
 class DatasetError(ValueError):
@@ -61,7 +65,7 @@ def spec(name):
                     pred_lens=list(pls), target='OT', freq='h' if data == 'custom' else None, period=period,
                     rows=None, user=False)
     e = user()[name]
-    return dict(name=name, root=os.path.relpath(USER_DIR, ROOT) + os.sep, file=e['file'], data='custom',
+    return dict(name=name, root=os.path.abspath(USER_DIR) + os.sep, file=e['file'], data='custom',
                 channels=e['channels'], seq_len=e['seq_len'], label_len=e['seq_len'] // 2, pred_lens=e['pred_lens'],
                 target=e['target'], freq=e['freq'], period=e['period'], rows=e['rows'], user=True)
 
@@ -121,6 +125,7 @@ def add(name, text, target=None, seq_len=None):
         raise DatasetError(f'{name} 是內建資料集的名稱')
     if not isinstance(text, str) or not text.strip():
         raise DatasetError('檔案是空的')
+    text = text.lstrip('\ufeff')  # Excel writes a BOM, which would rename the first column
     try:
         df = pd.read_csv(io.StringIO(text))
     except Exception as e:  # pandas raises several parser errors
@@ -152,6 +157,8 @@ def add(name, text, target=None, seq_len=None):
     target = target or str(values.columns[-1])
     if target not in values.columns:
         raise DatasetError(f'找不到目標欄 {target!r}')
+    if target == 'date':
+        raise DatasetError('目標欄不能叫 date')
     freq, period = infer_freq(float(steps.median()))
     rows = len(df)
     train, test = int(rows * 0.7), int(rows * 0.2)
@@ -164,22 +171,26 @@ def add(name, text, target=None, seq_len=None):
     import hashlib
     body = text if text.endswith('\n') else text + '\n'
     digest = hashlib.sha256(body.encode('utf-8')).hexdigest()
-    idx = _read_index()
-    old = idx.get(name) or idx.get('_removed', {}).get(name) and {'sha256': idx['_removed'][name]}
-    if old and old.get('sha256') != digest:
-        # runs are matched by model_id, which holds only the name: new data under an old name would be
-        # shown with the old data's results
-        raise DatasetError(f'已經有叫 {name} 的資料集，內容不同；請換一個名稱（同名的結果會被當成這份資料的結果）')
     entry = dict(file=f'{name}.csv', sha256=digest,
                  channels=int(values.shape[1]), rows=rows, target=target, freq=freq,
                  period=period, seq_len=seq_len, pred_lens=pls, start=str(dates.iloc[0]), end=str(dates.iloc[-1]),
                  interval_s=float(steps.median()), columns=[str(c) for c in values.columns[:50]])
+    with _LOCK:
+        return _store(name, body, entry)
+
+
+def _store(name, body, entry):
+    idx = _read_index()
+    old = idx.get(name) or idx.get('_removed', {}).get(name) and {'sha256': idx['_removed'][name]}
+    if old and old.get('sha256') != entry['sha256']:
+        # runs are matched by model_id, which holds only the name: new data under an old name would be
+        # shown with the old data's results
+        raise DatasetError(f'已經有叫 {name} 的資料集，內容不同；請換一個名稱（同名的結果會被當成這份資料的結果）')
     os.makedirs(USER_DIR, exist_ok=True)
     tmp = os.path.join(USER_DIR, f'.{name}.csv.tmp')
     with open(tmp, 'w', encoding='utf-8', newline='') as f:
         f.write(body)
     os.replace(tmp, os.path.join(USER_DIR, entry['file']))
-    idx = _read_index()
     idx[name] = entry
     idx.get('_removed', {}).pop(name, None)
     _write_index(idx)
@@ -189,6 +200,11 @@ def add(name, text, target=None, seq_len=None):
 def remove(name):
     """Delete a user dataset. Its hash stays in index.json (`_removed`), so the name cannot come back with other
     data while the result file still holds runs of the old one; the same file can be uploaded again."""
+    with _LOCK:
+        _remove_locked(name)
+
+
+def _remove_locked(name):
     idx = _read_index()
     if name not in idx or name == '_removed':
         raise KeyError(name)

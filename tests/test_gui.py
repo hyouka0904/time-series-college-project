@@ -271,7 +271,7 @@ class DatasetTest(unittest.TestCase):
         n = runs.normalize(cfg(ds__data='Mine', ds__pred=[96]))
         argv = runs.build_runs(n)[0]['argv']
         self.assertEqual(argv[argv.index('--data') + 1], 'custom')
-        self.assertEqual(argv[argv.index('--target') + 1], 'y')
+        self.assertIn('--target=y', argv)
         self.assertEqual(argv[argv.index('--enc_in') + 1], '3')
         self.assertTrue(argv[argv.index('--root_path') + 1].startswith('..') or 'Mine.csv' in argv)
         with self.assertRaisesRegex(runs.ConfigError, '沒有完整視窗'):
@@ -300,6 +300,41 @@ class DatasetTest(unittest.TestCase):
     def test_short_data_horizons_sorted(self):
         e = runs.dataset_table.add('Short', hourly_csv(400))
         self.assertEqual(e['pred_lens'], sorted(e['pred_lens']))
+
+    def test_bom_odd_target_and_concurrent_uploads(self):
+        import threading
+        sys.path.insert(0, ROOT)
+        from run import build_parser
+        dt = runs.dataset_table
+        text = hourly_csv(1500, cols=('a', '-x'))
+        e = dt.add('Bom', '\ufeff' + text)  # Excel's byte-order mark
+        self.assertEqual(e['target'], '-x')
+        argv = runs.build_runs(runs.normalize(cfg(ds__data='Bom', ds__pred=[96], tr__seeds='1')))[0]['argv']
+        self.assertEqual(build_parser().parse_args(argv[2:]).target, '-x')  # not mistaken for an option
+        with open(os.path.join(self.tmp.name, 'Bom.csv'), encoding='utf-8') as f:
+            self.assertTrue(f.read().startswith('date,'))
+        errs = []
+
+        def up(i):
+            try:
+                dt.add(f'Par{i}', hourly_csv(600 + i))
+            except Exception as ex:  # noqa: BLE001
+                errs.append(ex)
+        ts = [threading.Thread(target=up, args=(i,)) for i in range(8)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        self.assertEqual(errs, [])
+        self.assertEqual(sorted(k for k in dt.user() if k.startswith('Par')), [f'Par{i}' for i in range(8)])
+
+    def test_failed_launch_marks_the_run_failed(self):
+        with tempfile.TemporaryDirectory() as d:
+            s = Scheduler(d, root=os.path.join(d, 'missing'), fake=True, autostart=False)
+            j = s.add_job('a', '', cfg(tr__seeds='1', ds__pred=[96]))
+            s.step()
+            self.assertEqual(j['runs'][0]['st'], 'fail')
+            self.assertIn('could not start', j['runs'][0]['err'])
+            self.assertFalse(s.busy)
+            s.stop()
 
     def test_frequency_inference(self):
         self.assertEqual(runs.dataset_table.infer_freq(900), ('t', 96))
@@ -410,6 +445,8 @@ class HttpTest(unittest.TestCase):
 
     def test_request_guards(self):
         self.assertEqual(self.call('/api/jobs', {'cfg': CFG}, ctype='text/plain')[0], 400)  # no cross-site form posts
+        self.assertEqual(self.call('/api/jobs', [1, 2])[0], 400)  # not an object
+        self.assertEqual(self.call('/api/slots', ['x'])[0], 400)
         self.assertEqual(self.call('/api/meta', headers={'Host': 'evil.example'})[0], 403)
         self.assertEqual(self.call('/api/forecast?job=zz&run=0')[0], 404)
         self.assertEqual(self.call('/nope')[0], 404)
