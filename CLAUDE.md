@@ -117,6 +117,7 @@ Flow: `run.py` parses every argument (one flat argparse namespace shared by all 
 - Shape rules exist twice: `layers/graph_spec.py` and the `T` catalogue in the page. Change both; `tests/test_gui_browser.py::test_page_and_server_agree_on_shapes` compares them.
 - `models/Graph.py` builds one module per spec node (backbones through `ResolutionBranch` with their own channel count, d_model, e_layers; idwt/icnn reuse their partner's wavelet / filter bank; denorm uses the nearest open norm and the channels a chsel kept) and does a dummy forward at init. `tests/test_graph.py` checks it reproduces `models/DWT.py` exactly on the standard graph.
 - `gui/scheduler.py` runs one process at a time, parses TSLib's stdout for progress, keeps state in `gui_state/jobs.json` and logs in `gui_state/logs/`. There is no global pause (removed: SIGSTOP only worked on POSIX); pausing a job stops its current run, which restarts from scratch on resume. `gui/fake_run.py` stands in for run.py in `--fake` mode and in tests.
+- First-run tour (`TOUR` in the page): shown once, skip/finish stored in localStorage `tsgui-tour`, `?tour=1` forces it, `?tour=0` suppresses it, the 導覽 button replays it. Browser tests set the key unless they pass `tour=True`, and point `runs.RESULT_FILE` at a temp file so the repo's real results don't leak into the fake backend.
 - The server binds 127.0.0.1, checks the Host header and only accepts JSON POSTs; keep it that way (it starts processes).
 
 ## Gotchas

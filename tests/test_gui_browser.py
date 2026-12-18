@@ -34,15 +34,21 @@ def browser():
 @pytest.fixture(scope='module')
 def backend():
     with tempfile.TemporaryDirectory() as d:
+        # keep the repo's real result file out: runs already in it are shown as finished without a loss curve
+        saved, runs.RESULT_FILE = runs.RESULT_FILE, os.path.join(d, 'result_long_term_forecast.txt')
         httpd, sched = server.serve(port=0, state_dir=d, fake=True, fake_delay=0.05)
         yield f'http://127.0.0.1:{httpd.server_address[1]}/'
         sched.stop()
         httpd.shutdown()
         httpd.server_close()
+        runs.RESULT_FILE = saved
 
 
-def open_page(browser, url, **ctx):
-    page = browser.new_context(**ctx).new_page()
+def open_page(browser, url, tour=False, **ctx):
+    context = browser.new_context(**ctx)
+    if not tour:  # the first-run tour would cover the page; tests that want it pass tour=True
+        context.add_init_script("try{localStorage.setItem('tsgui-tour','done')}catch(e){}")
+    page = context.new_page()
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.goto(url)
@@ -122,5 +128,70 @@ def test_phone_layout(browser):
     assert not page.is_visible('#insp')
     page.click('#inspBtn')
     assert page.is_visible('#insp')
+    assert page.evaluate('document.documentElement.scrollWidth') <= 390
+    assert errors == []
+
+
+def tour_title(page):
+    return page.text_content('#tourBox.on h2')
+
+
+def test_tour_starts_once_and_can_be_skipped(browser, backend):
+    page, errors = open_page(browser, backend, tour=True, viewport={'width': 1400, 'height': 900})
+    page.wait_for_selector('#tourBox.on')
+    assert '歡迎' in tour_title(page)
+    page.click('#tourBox [data-t="skip"]')
+    assert not page.is_visible('#tourBox')
+    assert page.evaluate("localStorage.getItem('tsgui-tour')") == 'skipped'
+    page.reload()
+    page.wait_for_function("document.querySelector('#mode').textContent.length > 0")
+    page.wait_for_timeout(300)
+    assert not page.is_visible('#tourBox')  # remembered
+    page.click('#tourBtn')  # replay on demand
+    page.wait_for_selector('#tourBox.on')
+    page.keyboard.press('Escape')
+    assert not page.is_visible('#tourBox')
+    assert errors == []
+
+
+def test_tour_waits_for_the_user_and_moves_on(browser, backend):
+    page, errors = open_page(browser, backend, tour=True, viewport={'width': 1400, 'height': 900})
+    page.wait_for_selector('#tourBox.on')
+    page.click('#tourBox [data-t="next"]')
+    assert tour_title(page) == '從範本開始' and page.is_visible('#tourSpot')
+    page.select_option('#preset', 'mis')  # the step's task: it turns green, then the tour moves on
+    page.wait_for_function("document.querySelector('#tourBox h2').textContent === '形狀檢查'")
+    page.click('.fixb')
+    page.wait_for_function("document.querySelector('#tourBox h2').textContent === '自動找修正'")
+    page.click('#pop button[data-i="0"]')
+    page.wait_for_function("document.querySelector('#tourBox h2').textContent === '元件庫'")
+    page.click('#pal .chip')
+    page.wait_for_function("document.querySelector('#tourBox h2').textContent === '選取節點'")
+    page.click('#tourBox [data-t="next"]')  # a step can also be passed over
+    assert tour_title(page) == '屬性面板'
+    page.click('#tourBox [data-t="prev"]')
+    assert tour_title(page) == '選取節點'
+    for _ in range(4):
+        page.click('#tourBox [data-t="next"]')
+    assert tour_title(page) == '排程器'
+    page.click('#t-sched')
+    page.wait_for_function("document.querySelector('#tourBox h2').textContent === '看結果'")
+    page.click('#tourBox [data-t="next"]')
+    page.click('#tourBox [data-t="finish"]')
+    assert not page.is_visible('#tourBox')
+    assert page.evaluate("localStorage.getItem('tsgui-tour')") == 'done'
+    assert errors == []
+
+
+def test_tour_on_phone(browser):
+    page, errors = open_page(browser, 'file://' + PAGE + '?tour=1', tour=True,
+                             viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
+    page.wait_for_selector('#tourBox.on')
+    for _ in range(12):
+        box = page.evaluate("(r => [r.left, r.right, r.top, r.bottom])(document.querySelector('#tourBox').getBoundingClientRect())")
+        assert box[0] >= 0 and box[1] <= 390 and box[2] >= 0 and box[3] <= 844, box
+        if page.is_visible('#tourBox [data-t="finish"]'):
+            break
+        page.click('#tourBox [data-t="next"]')
     assert page.evaluate('document.documentElement.scrollWidth') <= 390
     assert errors == []

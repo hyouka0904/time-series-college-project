@@ -128,6 +128,16 @@ body.dockbig #dock{height:66vh}
 .rt tr.on td{background:color-mix(in srgb,var(--acc) 12%,transparent)}
 .mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+#tourSpot{position:fixed;z-index:40;border-radius:8px;pointer-events:none;box-shadow:0 0 0 3px var(--acc),0 0 0 9999px rgba(0,0,0,.45);transition:all .2s;display:none}
+#tourBox{position:fixed;z-index:41;width:min(360px,calc(100vw - 16px));background:var(--node);border:1.5px solid var(--acc);border-radius:10px;padding:14px 16px;box-shadow:0 10px 32px rgba(0,0,0,.28);display:none;font-size:14px}
+#tourBox.on,#tourSpot.on{display:block}
+#tourBox h2{font:700 18px/1.25 "Instrument Sans",system-ui,sans-serif;margin:0 0 6px}
+#tourBox p{margin:6px 0}
+#tourBox .todo{border-left:3px solid var(--acc);padding:4px 8px;background:color-mix(in srgb,var(--acc) 8%,transparent)}
+#tourBox .todo.ok{border-color:var(--c-run);background:color-mix(in srgb,var(--c-run) 12%,transparent)}
+#tourBox .row{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap}
+#tourBox .row .sp{flex:1}
+#tourBox .step{font-size:12px;color:var(--mute)}
 html,body{height:100dvh}
 .mob,header .br{display:none}
 body.dockmin #dock{height:auto}body.dockmin .pane.on{display:none}
@@ -135,7 +145,7 @@ body.dockmin #dock{height:auto}body.dockmin .pane.on{display:none}
  #insp.show{display:block;position:fixed;left:0;right:0;bottom:0;max-height:72dvh;z-index:15;border:1px solid var(--line);border-radius:12px 12px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.18)}
  .mob{display:inline-flex;align-items:center}header>.note{display:none}#insp .close{float:right;margin:0 0 8px 8px}}
 @media(max-width:560px){
- header{padding:8px 10px;gap:6px}h1{font-size:20px;flex:1 1 auto;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#run{order:1}header .br{display:block;order:2;flex-basis:100%;height:0}#preset{order:3;flex:1 1 120px;font-size:16px}#undo,#del,#inspBtn{order:4}header .sp,header>.note,.long{display:none}
+ header{padding:8px 10px;gap:6px}h1{font-size:20px;flex:1 1 auto;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#run{order:1}header .br{display:block;order:2;flex-basis:100%;height:0}#preset{order:3;flex:1 1 120px;font-size:16px}#undo,#del,#inspBtn,#tourBtn{order:4}header .sp,header>.note,.long{display:none}
  header button{padding:6px 10px}
  main{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}#pal{display:flex;gap:6px;overflow-x:auto;padding:8px;border-right:0;border-bottom:1px solid var(--line)}#pal h3{display:none}.chip{flex:none;margin:0}
  #dock{height:38dvh}body.dockbig #dock{height:68dvh}
@@ -161,6 +171,7 @@ body.dockmin #dock{height:auto}body.dockmin .pane.on{display:none}
   <button id="inspBtn" class="mob" aria-controls="insp">屬性</button>
   <span class="sp"></span>
   <span class="note" id="mode"></span>
+  <button id="tourBtn" title="互動新手導覽">導覽</button>
   <button id="run" class="pri">加入排程</button>
   <span class="br"></span>
 </header>
@@ -179,6 +190,8 @@ body.dockmin #dock{height:auto}body.dockmin .pane.on{display:none}
 </section>
 <div id="pop" role="dialog" aria-label="形狀不符"></div>
 <div id="toast" role="status"></div>
+<div id="tourSpot" aria-hidden="true"></div>
+<div id="tourBox" role="dialog" aria-modal="false" aria-labelledby="tourTitle" aria-live="polite" tabindex="-1"></div>
 <script>
 {
 const $=s=>document.querySelector(s);
@@ -724,6 +737,70 @@ async function preview(c){const tok=++pvTok;try{const d=await api('/api/preview'
     $('#cmd').textContent=d.runs[0].cmd;const n=$('#pvnote');if(n)n.textContent=`後端產生的指令（${d.runs.length} 個 run 的第一個）；model_id ${d.runs[0].mid}`}
   catch(e){if(tok!==pvTok)return;const n=$('#pvnote');if(n){n.textContent='後端拒絕：'+e.message;n.style.color='var(--acc)'}}}
 
+// ---------- interactive first-run tour ----------
+// Steps point at an element; steps with `todo` wait for the user to do it and then move on by themselves
+// ("下一步" also works). Skipping or finishing is remembered in localStorage; the 導覽 button replays it.
+const TOUR_KEY='tsgui-tour';
+const store={get(){try{return localStorage.getItem(TOUR_KEY)}catch{return null}},set(v){try{localStorage.setItem(TOUR_KEY,v)}catch{}}};
+const vis=el=>!!el&&el.getClientRects().length>0&&getComputedStyle(el).visibility!=='hidden';
+const nodeCount=()=>world.querySelectorAll('.node').length;
+const TOUR=[
+  {title:'歡迎使用時序實驗節點編輯器',body:'這裡可以用節點拼出預測模型、自動檢查每一條連線的張量形狀、把實驗排進佇列訓練，最後比較結果。導覽大約 2 分鐘，途中會請你實際操作幾次。',first:true},
+  {sel:'#preset',title:'從範本開始',body:'每個範本都是一張完整的實驗圖。先載入一張有錯的圖來練習。',todo:'在下拉選單選「範例：形狀不符（練習修正）」',done:()=>$('#preset').value==='mis'},
+  {sel:()=>vis($('.fixb'))?$('.fixb'):$('#cv'),title:'形狀檢查',body:'紅色虛線表示兩端的張量形狀接不起來，節點也會變成虛線框。訓練前就能發現，不用等到程式報錯。',todo:'按右邊檢查清單裡紅色的「建議轉換」',done:()=>pop.classList.contains('on')},
+  {sel:'#pop',title:'自動找修正',body:'這裡列出的轉換工具都先試算過，插入後整張圖的形狀都合法。',todo:'點一個「插入 …」',done:()=>!$('.fixb')&&!pop.classList.contains('on')},
+  {sel:'#pal',title:'元件庫',body:'資料、前處理（DWT、CNN、Norm）、backbone、重建與工具。拖到畫布上，或點一下就會加進圖裡；從節點右側的圓點拉線到另一個節點左側的圓點就能連線。',todo:'拖曳或點一下任一個元件',start:t=>{t.n0=nodeCount()},done:t=>nodeCount()>t.n0},
+  {sel:'#cv',title:'選取節點',body:'點節點可以選取並看它的設定；拖曳可以移動，滾輪或雙指可以縮放畫布。',todo:'點一下畫布上的任一個節點',start:t=>{t.hit=false;t.h=e=>{if(e.target.closest('.node'))t.hit=true};world.addEventListener('pointerdown',t.h,true)},done:t=>t.hit,end:t=>world.removeEventListener('pointerdown',t.h,true)},
+  {sel:()=>vis($('#insp'))?$('#insp'):$('#inspBtn'),title:'屬性面板',body:'選取的節點的參數在這裡改：backbone、通道數、小波、d_model 等。每次修改都會重新檢查形狀。手機上按「屬性」打開。'},
+  {sel:'#dock',title:'產生的指令',body:'這張圖對應的 run.py 指令。和標準的 DWT/CNN 包裝相同的圖會用固定模型名稱，其他圖用 Graph 模型；連上後端時由伺服器再驗證一次。',start:()=>tab('cmd')},
+  {sel:'#run',title:'加入排程',body:'把這張圖的每個預測長度都排進佇列。連上 gui/server.py 會真的訓練；直接開 HTML 檔是示範模式，只會模擬。'},
+  {sel:'#t-sched',title:'排程器',body:'一次跑一個工作，可以看進度、日誌，暫停或刪除。',todo:'點「排程器」分頁',done:()=>$('#t-sched').getAttribute('aria-selected')==='true'},
+  {sel:'#tabs',title:'看結果',body:'「結果比較」列出各變體的 MSE/MAE，「小波視覺化」看 DWT 拆出的子頻段，「預測檢視」比較預測和真實值。'},
+  {title:'完成！',body:'右上角的「導覽」可以隨時再看一次。祝實驗順利。',last:true},
+];
+const TB=$('#tourBox'),SP=$('#tourSpot');
+const tour={i:-1,timer:null,adv:null,
+  target(st){const el=typeof st.sel==='function'?st.sel():st.sel?$(st.sel):null;return vis(el)?el:null},
+  start(){this.go(0)},
+  go(i){const prev=TOUR[this.i];if(prev?.end)prev.end(prev);clearTimeout(this.adv);this.adv=null;
+    this.i=i;const st=TOUR[i];if(!st)return this.close('done');st.ok=false;if(st.start)st.start(st);this.paint();
+    clearInterval(this.timer);this.timer=setInterval(()=>this.tick(),250);TB.focus({preventScroll:true})},
+  tick(){const st=TOUR[this.i];if(!st)return;
+    if(st.done&&!st.ok&&st.done(st)){st.ok=true;this.paint();this.adv=setTimeout(()=>this.go(this.i+1),900);return}
+    this.place()},
+  paint(){const st=TOUR[this.i],n=TOUR.length-2;
+    const todo=st.todo?`<p class="todo${st.ok?' ok':''}">${st.ok?'完成！':'試試看：'}${esc(st.todo)}</p>`:'';
+    const step=st.first||st.last?'':`<span class="step">${this.i} / ${n}</span>`;
+    const btns=st.first?'<button data-t="skip">跳過導覽</button><span class="sp"></span><button class="pri" data-t="next">開始導覽</button>'
+      :st.last?'<span class="sp"></span><button class="pri" data-t="finish">結束</button>'
+      :`<button data-t="skip">跳過導覽</button><span class="sp"></span>${step}${this.i>1?'<button data-t="prev">上一步</button>':''}<button class="pri" data-t="next">${st.todo&&!st.ok?'略過這步':'下一步'}</button>`;
+    TB.innerHTML=`<h2 id="tourTitle">${esc(st.title)}</h2><p>${esc(st.body)}</p>${todo}<div class="row">${btns}</div>`;
+    TB.classList.add('on');this.place()},
+  place(){const st=TOUR[this.i],el=st&&this.target(st);
+    if(!el){SP.classList.remove('on');TB.style.left=Math.max(8,(innerWidth-TB.offsetWidth)/2)+'px';TB.style.top=Math.max(8,(innerHeight-TB.offsetHeight)/2)+'px';return}
+    const r=el.getBoundingClientRect(),pad=4;
+    Object.assign(SP.style,{left:r.left-pad+'px',top:r.top-pad+'px',width:r.width+2*pad+'px',height:r.height+2*pad+'px'});SP.classList.add('on');
+    const w=TB.offsetWidth,h=TB.offsetHeight,g=12;let x,y;
+    if(r.bottom+g+h<=innerHeight){y=r.bottom+g;x=r.left}
+    else if(r.top-g-h>=0){y=r.top-g-h;x=r.left}
+    else if(r.right+g+w<=innerWidth){x=r.right+g;y=r.top}
+    else if(r.left-g-w>=0){x=r.left-g-w;y=r.top}
+    else{x=(innerWidth-w)/2;y=innerHeight-h-8}
+    TB.style.left=Math.max(8,Math.min(innerWidth-w-8,x))+'px';TB.style.top=Math.max(8,Math.min(innerHeight-h-8,y))+'px'},
+  close(how){const st=TOUR[this.i];if(st?.end)st.end(st);clearInterval(this.timer);clearTimeout(this.adv);this.i=-1;
+    TB.classList.remove('on');SP.classList.remove('on');store.set(how);if(how==='skipped')toast('已跳過導覽，之後可按「導覽」再看')},
+  active(){return this.i>=0}};
+TB.addEventListener('click',e=>{const t=e.target.closest('[data-t]')?.dataset.t;if(!t)return;
+  if(t==='skip')tour.close('skipped');else if(t==='finish')tour.close('done');else if(t==='prev')tour.go(Math.max(1,tour.i-1));else tour.go(tour.i+1)});
+addEventListener('keydown',e=>{if(!tour.active()||e.target.closest?.('input,select,textarea'))return;
+  if(e.key==='Escape'){if(pop.classList.contains('on'))return;e.stopPropagation();tour.close('skipped')}
+  else if(e.key==='ArrowRight'&&TB.contains(document.activeElement)){tour.go(tour.i+1)}
+  else if(e.key==='ArrowLeft'&&TB.contains(document.activeElement)&&tour.i>1){tour.go(tour.i-1)}},true);
+addEventListener('resize',()=>{if(tour.active())tour.place()});
+$('#tourBtn').onclick=()=>tour.start();
+function tourAuto(){const q=new URLSearchParams(location.search).get('tour');
+  if(q==='0')return;if(q==='1'||!store.get())tour.start()}
+
 // ---------- start ----------
 (async()=>{
   try{META=await api('/api/meta');LIVE=!!META.live}catch{}
@@ -733,9 +810,9 @@ async function preview(c){const tok=++pvTok;try{const d=await api('/api/preview'
     $('#mode').textContent=META.fake?'已連線：模擬執行（--fake）':META.no_gpu?'已連線：實際執行（CPU）':'已連線：實際執行';
     await poll();setInterval(poll,1000)}
   else{$('#mode').textContent='示範模式：沒有連到後端';seedJobs()}
-  preset('dwt');res();tab('cmd');schedUpd()})();
+  preset('dwt');res();tab('cmd');schedUpd();tourAuto()})();
 // hooks for tests (tests/test_gui_browser.py)
-window.TSGUI={build,analyse,load:g=>{loadGraph(typeof g==='string'?g:JSON.stringify(g));render()}};
+window.TSGUI={build,analyse,load:g=>{loadGraph(typeof g==='string'?g:JSON.stringify(g));render()},tour};
 }
 </script>
 </body>
