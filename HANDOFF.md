@@ -37,9 +37,9 @@
 | T1 | 單元測試 | `python tests/test_multires.py`（應印出 9 行 `ok`）；`python -m pytest -q tests/test_graph.py tests/test_graph_spec.py tests/test_gui.py tests/test_collect.py tests/test_run_script.py` | ✅ 9 ok；pytest 48 passed（2026-12-16） |
 | T2 | 資料集 | 放到 `./dataset/`（本機沒有的檔案，TSLib 會改從 huggingface.co 下載）。確認這些檔案都在：`ETT-small/ETTh1.csv ETTh2.csv ETTm1.csv ETTm2.csv`、`exchange_rate/exchange_rate.csv`、`weather/weather.csv`、`illness/national_illness.csv` | ✅ `scripts/fetch_replay.py` 下載並驗證 |
 | T3 | 計時 | `python scripts/dwt_vs_cnn/run_matrix.py --datasets ETTh1 --pred_lens 96 --seeds 2021`，共 20 個 run。記下每個 backbone × 變體的耗時，估算 T4 的總時數，寫在下方「計時結果」 | ✅ 20/20（iTransformer_cnn 先因 in-place 錯誤失敗，414a5c2 修正後補跑）；P0 估 5～11 天，見下方 |
-| T4 | **P0 主實驗**（1200 runs） | `python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --keep_going` | 🔄 seed 2021（380 個）✅ 全部完成：364 個 batch 32，Autoformer 720 的 16 個 batch 16（12-19 04:55 完成）。還要補 seed 2022、2023 |
-| T5a | 頻率特性 | `python scripts/dwt_vs_cnn/spectral_stats.py` | ⬜ |
-| T5 | 彙整 P0 | `python scripts/dwt_vs_cnn/collect_results.py`，把 `results_dwt_vs_cnn/summary.md` 貼到下方「最新結果」 | ⬜ |
+| T4 | **P0 主實驗**（1200 runs） | `python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --keep_going` | 🔄 seed 2021（380 個）✅ 全部完成：364 個 batch 32，Autoformer 720 的 16 個 batch 16（12-19 04:55 完成）。seed 2022、2023（800 個）12-19 開始，Autoformer 720 直接用 batch 16；依 seed 2021 約 45 小時估計，約 4 天 |
+| T5a | 頻率特性 | `python scripts/dwt_vs_cnn/spectral_stats.py` | ✅ 12-19（另跑了 `data_traits.py`、`baselines.py`） |
+| T5 | 彙整 P0 | `python scripts/dwt_vs_cnn/collect_results.py`，把 `results_dwt_vs_cnn/summary.md` 貼到下方「最新結果」 | 🔄 seed 2021 初步彙整完成（見「最新結果」）；3 個 seed 跑完再做正式彙整 |
 | T6 | P1：ETTm1/ETTm2 | `python scripts/dwt_vs_cnn/run_matrix.py --preset p1 --keep_going` | ⬜ |
 | T7 | P1 消融：plain（不正規化、不轉換、不傳時間特徵）、無 norm 的 DWT、隨機初始化的 CNN | `python scripts/dwt_vs_cnn/run_matrix.py --preset p1_ablation --keep_going` | ⬜ |
 | T8 | 再彙整並 commit 結果 | 重跑 T5；commit `results_dwt_vs_cnn/`、`result_long_term_forecast.txt`、`cost_long_term_forecast.txt`（不要 commit `checkpoints/`、`results/`、`test_results/`） | ⬜ |
@@ -123,4 +123,18 @@
 
 ## 最新結果（T5 填寫）
 
-（空）
+**初步，只有 seed 2021（2026-12-19）**，完整表在 `results_dwt_vs_cnn/summary.md`（不 commit，T8 才 commit）。配對比較（100 對：5 資料集 × 5 backbone × 4 預測長度）：
+
+| 比較 | 勝場 | MSE 變化中位數 | Wilcoxon p |
+|---|---|---|---|
+| norm 對 base | 61/100 | −1.1% | 7e-5 |
+| dwt 對 base | 56/100 | −2.1% | 3e-4 |
+| cnn 對 base | 60/100 | −3.1% | 5e-5 |
+| **dwt 對 norm** | 39/100 | +1.0% | 0.24 |
+| **cnn 對 norm** | 37/100 | +0.6% | 0.34 |
+
+- 相對 base 的進步主要來自正規化；在 norm 之上再加 DWT 或 CNN 沒有顯著差別，勝場還不到一半。
+- 例外：Transformer 在 ETTh1、Exchange 上 dwt 明顯比 norm 好（0.635 對 0.710、0.495 對 0.564）；ILI 的 Autoformer 也一樣（2.875 對 3.774）。
+- Autoformer 在 ETTh1 加 norm／dwt／cnn 都變差 23–28%。
+- 成本：DLinear 拆成兩個分支後參數減半（37k → 19k）；Autoformer 參數加倍（10.5M → 21.1M），每 epoch 慢約 20%。
+- 單一 seed，結論要等 3 個 seed。
