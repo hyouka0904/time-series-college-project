@@ -243,6 +243,13 @@ class SchedulerTest(unittest.TestCase):
         cpu.set_slots([], 3)
         self.assertEqual(cpu.slots, [None, None, None])
 
+    def test_same_model_id_never_runs_twice_at_once(self):
+        self.s.set_slots([0], 2)
+        a = self.s.add_job('a', '', cfg(tr__epochs=30, tr__seeds='1', ds__pred=[96]))
+        b = self.s.add_job('b', '', cfg(tr__epochs=30, tr__seeds='1', ds__pred=[96]))  # same model_id
+        self.assertEqual(self.s.step(), 1)
+        self.assertEqual((a['runs'][0]['st'], b['runs'][0]['st']), ('run', 'wait'))
+
     def test_runs_finish_in_parallel(self):
         self.s.set_slots([], 3)
         j = self.s.add_job('a', '', cfg(tr__epochs=3, tr__seeds='1 2 3'))

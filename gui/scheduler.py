@@ -213,11 +213,13 @@ class Scheduler:
         return bool(self.active)
 
     def _next(self):
+        # the same model_id queued twice must not run at once: both would write one checkpoint / results folder
+        busy = {r['mid'] for _, _, r in self.active.values()}
         for j in self.jobs:
             if j['paused']:
                 continue
             for r in j['runs']:
-                if r['st'] == 'wait':
+                if r['st'] == 'wait' and r['mid'] not in busy:
                     return j, r
         return None
 
