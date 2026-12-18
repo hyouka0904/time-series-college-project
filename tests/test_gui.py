@@ -482,6 +482,7 @@ class HttpTest(unittest.TestCase):
         self.assertEqual(self.call('/api/jobs', {'cfg': CFG}, ctype='text/plain')[0], 400)  # no cross-site form posts
         self.assertEqual(self.call('/api/jobs', [1, 2])[0], 400)  # not an object
         self.assertEqual(self.call('/api/slots', ['x'])[0], 400)
+        self.assertEqual(self.call('/api/slots', {'gpus': [], 'per_gpu': None})[0], 400)
         self.assertEqual(self.call('/api/meta', headers={'Host': 'evil.example'})[0], 403)
         self.assertEqual(self.call('/api/forecast?job=zz&run=0')[0], 404)
         self.assertEqual(self.call('/nope')[0], 404)

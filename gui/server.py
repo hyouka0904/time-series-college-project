@@ -165,7 +165,7 @@ def make_handler(sched, info):
                 return self._err(400, str(e))
             except KeyError:
                 return self._err(404, '找不到這個實驗')
-            except (ValueError, json.JSONDecodeError) as e:
+            except (ValueError, TypeError, json.JSONDecodeError) as e:  # TypeError: a field of the wrong type
                 return self._err(400, str(e))
             except Exception as e:
                 return self._err(500, f'{type(e).__name__}: {e}')
