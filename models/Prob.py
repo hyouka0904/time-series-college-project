@@ -45,6 +45,10 @@ class Model(nn.Module):
         self.head_kind = getattr(configs, 'prob_head', 'quantile')
         if self.head_kind not in HEADS:
             raise ValueError(f'--prob_head must be one of {HEADS}, got {self.head_kind!r}')
+        if getattr(configs, 'use_multi_gpu', False) and getattr(configs, 'use_gpu', False):
+            # the distribution of the last forward lives on the module; DataParallel runs forward on replicas
+            raise ValueError('--model Prob does not support --use_multi_gpu (DataParallel); use several GPUs through '
+                             'the GUI scheduler slots or run_matrix.py --gpus instead')
         inner = getattr(configs, 'prob_model', 'DLinear')
         if inner == 'Prob':
             raise ValueError('--prob_model cannot be Prob')

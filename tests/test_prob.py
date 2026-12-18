@@ -108,3 +108,8 @@ def test_inner_aux_loss_is_passed_on_and_student_t_chunks():
     m(*batch())
     q = m.quantiles([0.1, 0.5, 0.9], samples=100_000)  # forces several channel chunks
     assert q.shape == (4, 24, 7, 3) and (q[..., 1:] >= q[..., :-1]).all()
+
+
+def test_data_parallel_is_refused():
+    with pytest.raises(ValueError, match='use_multi_gpu'):
+        make('quantile', extra='--use_multi_gpu')
