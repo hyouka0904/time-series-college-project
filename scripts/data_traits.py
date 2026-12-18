@@ -160,17 +160,21 @@ def traits(name, max_channels=32):
         rows.append(dict(trend=ft, season=fs, adf_p=p, stationary=float(p < 0.05),
                          shift=abs(test[:, c].mean() - train[:, c].mean()) / tsd, scale=test[:, c].std() / tsd,
                          hf_share=hf, forecast=fc))
-    out = {k: float(np.median([r[k] for r in rows])) for k in FIELDS if k not in ('stationary', 'corr')}
-    out['stationary'] = float(np.mean([r['stationary'] for r in rows]))
-    if len(pick) > 1:
-        cm = np.corrcoef(train[-MAX_LEN:, pick].T)
-        iu = np.triu_indices(len(pick), 1)
-        out['corr'] = float(np.nanmean(np.abs(cm[iu])))
+    if rows:
+        out = {k: float(np.median([r[k] for r in rows])) for k in FIELDS if k not in ('stationary', 'corr')}
+        out['stationary'] = float(np.mean([r['stationary'] for r in rows]))
+    else:  # every channel constant
+        out = {k: None for k in FIELDS if k != 'corr'}
+    live = [c for c in pick if train[-MAX_LEN:, c].std() > 0]  # a constant channel has no correlation
+    if len(live) > 1:
+        cm = np.corrcoef(train[-MAX_LEN:, live].T)
+        out['corr'] = float(np.mean(np.abs(cm[np.triu_indices(len(live), 1)])))
     else:
         out['corr'] = None
     out.update(dataset=name, channels=int(v.shape[1]), used_channels=len(rows), period=s['period'],
                train_rows=int(tr_end), rows=int(len(v)))
-    return out
+    # constant channels are skipped, and an all-constant set has no traits: None, not NaN (NaN is not JSON)
+    return {k: (None if isinstance(x, float) and not math.isfinite(x) else x) for k, x in out.items()}
 
 
 def main(argv=None):

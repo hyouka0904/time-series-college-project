@@ -47,3 +47,16 @@ def test_traits_of_an_uploaded_csv(tmp_path):
         assert t['shift'] < 0.1 and abs(t['scale'] - 1) < 0.1
     finally:
         d.dataset_table.USER_DIR = saved
+
+
+def test_constant_dataset_gives_json_safe_traits(tmp_path):
+    import json
+    saved, d.dataset_table.USER_DIR = d.dataset_table.USER_DIR, str(tmp_path)
+    try:
+        rows = ['date,a,b'] + [f'2020-01-01 00:00:00,1,2'.replace('00:00', f'{i // 60:02d}:{i % 60:02d}', 1) for i in range(1200)]
+        d.dataset_table.add('Flat', '\n'.join(rows))
+        t = d.traits('Flat')
+        json.loads(json.dumps(t, allow_nan=False))
+        assert t['trend'] is None and t['used_channels'] == 0
+    finally:
+        d.dataset_table.USER_DIR = saved

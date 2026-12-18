@@ -587,7 +587,7 @@ async function upload(){const f=$('#upFile')?.files?.[0],name=$('#upName').value
   try{const e=await api('/api/datasets',{name,csv:await f.text()});setMeta(await api('/api/meta'));
     const n=S.nodes.find(x=>x.type==='dataset');if(n){snap();n.p.data=name;n.p.pred=[...plOf(name)];n.p.seq_len=SEQ[name]}
     render();toast(`已加入 ${name}：${e.rows} 列、${e.channels} 欄、頻率 ${e.freq}`)}catch(err){toast('上傳失敗：'+err.message)}}
-async function delUser(name){if(!confirm(`刪除資料集 ${name}？（檔案會從 dataset/user/ 移除，結果檔不受影響）`))return;
+async function delUser(name){if(!confirm(`刪除資料集 ${name}？檔案會從 dataset/user/ 移除，結果檔裡的 run 會留著。同一份檔案之後可以再上傳；這個名稱不能再用在別的資料上（舊結果會被當成新資料的）。`))return;
   try{await api(`/api/datasets/${encodeURIComponent(name)}/delete`,{});setMeta(await api('/api/meta'));
     const n=S.nodes.find(x=>x.type==='dataset');if(n&&n.p.data===name){n.p.data=Object.keys(DS)[0];n.p.pred=[...plOf(n.p.data)];n.p.seq_len=SEQ[n.p.data]||96}
     render();toast('已刪除 '+name)}catch(err){toast('刪除失敗：'+err.message)}}
@@ -717,7 +717,7 @@ async function res(force){const p=$('#p-res');
     <div style="max-width:380px"><p><strong>綠色 = DWT 比 baseline 好。</strong>示範模式：這是 114 上專題報告表 3.1／3.2 的四個預測長度平均，修正前的程式碼、單一 seed。</p><p class="note">連上後端後，這裡改讀結果檔，可以選任兩個變體比較。</p></div></div>`;return}
   if(!RSV.data||force)try{RSV.data=await api('/api/summary')}catch(e){p.innerHTML=`<p>${esc(e.message)}</p>`;return}
   const D=RSV.data,dss=Object.keys(D),bbs=META.backbones,vs=META.variants,sel=(id,v)=>`<select id="${id}">${vs.map(x=>`<option ${x===v?'selected':''}>${x}</option>`).join('')}</select>`;
-  const rel=RSV.mode==='rel',noBase=Object.keys(DS).filter(k=>!D[k]?.SNaive),BL=['Naive','Mean'];
+  const rel=RSV.mode==='rel',noBase=Object.keys(DS).filter(k=>!D[k]?.SNaive&&META.datasets[k]?.available!==false),BL=['Naive','Mean'];
   const table=rel?heat(dss,[...bbs,...BL],(k,b)=>[D[k]?.SNaive?.base,D[k]?.[b]?.[BL.includes(b)?'base':RSV.a]],RSV.a,'SNaive')
     :heat(dss,bbs,(k,b)=>[D[k]?.[b]?.[RSV.b],D[k]?.[b]?.[RSV.a]],RSV.a,RSV.b);
   const text=rel?`<p><strong>綠色 = ${esc(RSV.a)} 比季節性 naive（SNaive：重複上一個週期）好。</strong>紅色代表訓練出來的模型還輸給不用訓練的基準。Naive、Mean 兩欄是另外兩個基準本身。</p>
@@ -730,7 +730,8 @@ async function res(force){const p=$('#p-res');
       :'<p>結果檔裡還沒有符合命名規則的 run。跑完排程後回來按「重新讀取」。</p>');
   p.querySelector('#rm').onchange=e=>{RSV.mode=e.target.value;res()};
   p.querySelector('#ra').onchange=e=>{RSV.a=e.target.value;res()};p.querySelector('#rb')?.addEventListener('change',e=>{RSV.b=e.target.value;res()});p.querySelector('#rr').onclick=()=>res(true);
-  p.querySelector('#rbase').onclick=async()=>{const want=noBase.length?noBase:Object.keys(DS);
+  p.querySelector('#rbase').onclick=async()=>{const want=noBase.length?noBase:Object.keys(DS).filter(k=>META.datasets[k]?.available!==false);
+    if(!want.length)return toast('這台機器上沒有資料集檔案');
     try{const j=await api('/api/baselines',{datasets:want});toast(`已排入基準計算：${want.length} 個資料集`);await poll();tab('sched')}catch(e){toast(e.message)}}}
 
 const TRD={"ETTh1":[7,24,0.854,0.347,0.0,0.857,0.369,0.588,0.019,0.536,0.311],"ETTh2":[7,24,0.962,0.242,0.089,0.429,1.076,0.615,0.01,0.681,0.349],"ETTm1":[7,96,0.721,0.342,0.0,0.857,0.373,0.584,0.012,0.584,0.286],"ETTm2":[7,96,0.945,0.209,0.0,0.714,1.077,0.615,0.004,0.745,0.413],"Exchange":[8,7,0.998,0.001,0.38,0.0,1.047,0.727,0.001,0.747,0.484],"Weather":[21,144,0.718,0.472,0.0,0.762,0.363,0.59,0.0,0.651,0.306],"ILI":[7,52,0.424,0.501,0.0,0.857,1.501,1.557,0.005,0.5,0.744]};  // demo: scripts/data_traits.py on the real datasets (2026-12-18)

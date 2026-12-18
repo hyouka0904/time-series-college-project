@@ -277,8 +277,15 @@ class DatasetTest(unittest.TestCase):
         with self.assertRaisesRegex(runs.ConfigError, '沒有完整視窗'):
             runs.normalize(cfg(ds__data='Mine', ds__pred=[720]))
         self.assertEqual(runs.dataset_sample('Mine', 'b', 0, 10, root=runs.ROOT)['column'], 'b')
+        dt.add('Mine', hourly_csv(3000))  # the same file again is fine
+        with self.assertRaisesRegex(dt.DatasetError, '換一個名稱'):
+            dt.add('Mine', hourly_csv(3001))  # other data under a name the results already use
         dt.remove('Mine')
         self.assertNotIn('Mine', runs.meta()['datasets'])
+        with self.assertRaisesRegex(dt.DatasetError, '換一個名稱'):
+            dt.add('Mine', hourly_csv(3001))  # not even after deleting it
+        dt.add('Mine', hourly_csv(3000))
+        self.assertTrue(runs.meta()['datasets']['Mine']['available'])
 
     def test_upload_rejects(self):
         dt = runs.dataset_table
@@ -289,6 +296,10 @@ class DatasetTest(unittest.TestCase):
             with self.assertRaisesRegex(dt.DatasetError, msg, msg=name):
                 dt.add(name, text)
         self.assertEqual(dt.user(), {})
+
+    def test_short_data_horizons_sorted(self):
+        e = runs.dataset_table.add('Short', hourly_csv(400))
+        self.assertEqual(e['pred_lens'], sorted(e['pred_lens']))
 
     def test_frequency_inference(self):
         self.assertEqual(runs.dataset_table.infer_freq(900), ('t', 96))

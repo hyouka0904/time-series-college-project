@@ -31,13 +31,25 @@ def _index_path():
     return os.path.join(USER_DIR, 'index.json')
 
 
-def user():
-    """name -> entry of every user dataset (see add())."""
+def _read_index():
     try:
         with open(_index_path(), encoding='utf-8') as f:
             return json.load(f)
     except (FileNotFoundError, json.JSONDecodeError):
         return {}
+
+
+def _write_index(idx):
+    os.makedirs(USER_DIR, exist_ok=True)
+    tmp = _index_path() + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(idx, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, _index_path())
+
+
+def user():
+    """name -> entry of every user dataset (see add())."""
+    return {k: v for k, v in _read_index().items() if k != '_removed'}
 
 
 def spec(name):
@@ -93,7 +105,7 @@ def infer_freq(seconds):
 def default_pred_lens(train_rows, test_rows, seq_len):
     """The usual horizons that leave at least one test window and one training window."""
     ok = [p for p in (96, 192, 336, 720) if test_rows - p >= 1 and train_rows - seq_len - p >= 1]
-    return ok or [p for p in (24, 36, 48, 60, 12, 6) if test_rows - p >= 1 and train_rows - seq_len - p >= 1][:4]
+    return ok or sorted(p for p in (6, 12, 24, 36, 48, 60) if test_rows - p >= 1 and train_rows - seq_len - p >= 1)[-4:]
 
 
 def add(name, text, target=None, seq_len=None):
@@ -151,7 +163,14 @@ def add(name, text, target=None, seq_len=None):
         raise DatasetError(f'資料太短：{rows} 列切 70/10/20 後放不下 seq_len={seq_len} 加任何預測長度')
     import hashlib
     body = text if text.endswith('\n') else text + '\n'
-    entry = dict(file=f'{name}.csv', sha256=hashlib.sha256(body.encode('utf-8')).hexdigest(),
+    digest = hashlib.sha256(body.encode('utf-8')).hexdigest()
+    idx = _read_index()
+    old = idx.get(name) or idx.get('_removed', {}).get(name) and {'sha256': idx['_removed'][name]}
+    if old and old.get('sha256') != digest:
+        # runs are matched by model_id, which holds only the name: new data under an old name would be
+        # shown with the old data's results
+        raise DatasetError(f'已經有叫 {name} 的資料集，內容不同；請換一個名稱（同名的結果會被當成這份資料的結果）')
+    entry = dict(file=f'{name}.csv', sha256=digest,
                  channels=int(values.shape[1]), rows=rows, target=target, freq=freq,
                  period=period, seq_len=seq_len, pred_lens=pls, start=str(dates.iloc[0]), end=str(dates.iloc[-1]),
                  interval_s=float(steps.median()), columns=[str(c) for c in values.columns[:50]])
@@ -160,23 +179,23 @@ def add(name, text, target=None, seq_len=None):
     with open(tmp, 'w', encoding='utf-8', newline='') as f:
         f.write(body)
     os.replace(tmp, os.path.join(USER_DIR, entry['file']))
-    idx = user()
+    idx = _read_index()
     idx[name] = entry
-    tmp = _index_path() + '.tmp'
-    with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump(idx, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, _index_path())
+    idx.get('_removed', {}).pop(name, None)
+    _write_index(idx)
     return entry
 
 
 def remove(name):
-    idx = user()
-    if name not in idx:
+    """Delete a user dataset. Its hash stays in index.json (`_removed`), so the name cannot come back with other
+    data while the result file still holds runs of the old one; the same file can be uploaded again."""
+    idx = _read_index()
+    if name not in idx or name == '_removed':
         raise KeyError(name)
     e = idx.pop(name)
+    idx.setdefault('_removed', {})[name] = e.get('sha256')
     try:
         os.remove(os.path.join(USER_DIR, e['file']))
     except FileNotFoundError:
         pass
-    with open(_index_path(), 'w', encoding='utf-8') as f:
-        json.dump(idx, f, ensure_ascii=False, indent=1)
+    _write_index(idx)

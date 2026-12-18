@@ -48,7 +48,8 @@ def meta():
         s = dataset_table.spec(k)
         ds[k] = {'channels': s['channels'], 'seq_len': s['seq_len'], 'pred_lens': s['pred_lens'], 'user': s['user'],
                  'period': s['period'], 'rows': s['rows'], 'target': s['target'] if s['user'] else None,
-                 'sha256': dataset_table.user()[k].get('sha256') if s['user'] else None}
+                 'sha256': dataset_table.user()[k].get('sha256') if s['user'] else None,
+                 'available': os.path.exists(dataset_table.path(k))}
     return {
         'datasets': ds,
         'backbones': BACKBONES,

@@ -16,14 +16,15 @@ def setting_prefix(cmd):
 
 
 def prune(cmd, root=ROOT, keep_preds=False):
-    """Delete checkpoints/<setting>/ and (unless keep_preds) results/<setting>/{pred,true}.npy. Returns bytes freed."""
+    """Delete checkpoints/<setting>/ and (unless keep_preds) results/<setting>/{pred,true,q_lo,q_hi}.npy (the last
+    two from models/Prob.py). Returns bytes freed."""
     prefix, freed = setting_prefix(cmd), 0
     for folder in Path(root, 'checkpoints').glob(prefix + '*'):
         freed += sum(f.stat().st_size for f in folder.rglob('*') if f.is_file())
         shutil.rmtree(folder)
     if not keep_preds:
         for folder in Path(root, 'results').glob(prefix + '*'):
-            for name in ('pred.npy', 'true.npy'):
+            for name in ('pred.npy', 'true.npy', 'q_lo.npy', 'q_hi.npy'):
                 f = folder / name
                 if f.exists():
                     freed += f.stat().st_size

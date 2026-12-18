@@ -205,7 +205,10 @@ def main():
     ap.add_argument('--open', action='store_true', help='open the page in a browser')
     a = ap.parse_args()
     gpus = None if a.gpus is None else [int(g) for g in a.gpus.replace(',', ' ').split()]
-    httpd, sched = serve(a.host, a.port, a.state_dir, a.fake, True if a.no_gpu else None, gpus=gpus, per_gpu=a.per_gpu)
+    try:
+        httpd, sched = serve(a.host, a.port, a.state_dir, a.fake, True if a.no_gpu else None, gpus=gpus, per_gpu=a.per_gpu)
+    except ValueError as e:  # e.g. --gpus on a machine without CUDA
+        raise SystemExit(f'error: {e}')
     url = f'http://{"127.0.0.1" if a.host in ("0.0.0.0", "::") else a.host}:{httpd.server_address[1]}/'
     print(f'GUI: {url}' + ('  (simulated runs)' if a.fake else '') + ('  (CPU)' if sched.no_gpu and not a.fake else '')
           + f'  slots: {", ".join(sched.slot_name(i) for i in range(len(sched.slots)))}')

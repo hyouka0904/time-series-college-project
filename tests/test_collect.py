@@ -60,6 +60,29 @@ def test_baseline_predictions():
     assert mse == (1 + 4) / 2 and mae == 1.5
 
 
+def test_baselines_skip_missing_files(tmp_path, capsys):
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'scripts'))
+    import baselines
+    saved = baselines.dataset_table.BUILTIN['ECL']
+    baselines.dataset_table.BUILTIN['ECL'] = ('./nowhere/', 'none.csv') + saved[2:]
+    try:
+        baselines.main(['--datasets', 'ECL', '--result_file', str(tmp_path / 'r.txt')])
+    finally:
+        baselines.dataset_table.BUILTIN['ECL'] = saved
+    assert 'not found, skipped' in capsys.readouterr().out and not (tmp_path / 'r.txt').exists()
+
+
+def test_prune_removes_quantile_arrays(tmp_path):
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'scripts'))
+    from artifacts import prune
+    cmd = ['--task_name', 'long_term_forecast', '--model_id', 'm', '--model', 'Prob', '--data', 'ETTh1']
+    d = tmp_path / 'results' / 'long_term_forecast_m_Prob_ETTh1_x'
+    d.mkdir(parents=True)
+    for n in ('pred.npy', 'true.npy', 'q_lo.npy', 'q_hi.npy', 'metrics.npy'):
+        (d / n).write_bytes(b'0')
+    prune(cmd, root=tmp_path)
+    assert sorted(os.listdir(d)) == ['metrics.npy']
+
 if __name__ == '__main__':
     for name, fn in list(globals().items()):
         if name.startswith('test_'):

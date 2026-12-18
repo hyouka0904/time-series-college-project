@@ -98,6 +98,9 @@ def main(argv=None):
             done = {line.strip() for line in f if line.startswith('long_term_forecast_')}
     for name in names:
         s = dataset_table.spec(name)
+        if not os.path.exists(dataset_table.path(name)):
+            print(f'{name}: {dataset_table.path(name)} not found, skipped (python scripts/fetch_replay.py downloads it)')
+            continue
         sl = a.seq_len or s['seq_len']
         for pl in a.pred_lens or s['pred_lens']:
             todo = [m for m in a.methods if setting(name, sl, pl, m, s['data'], a.features)[1] not in done]
