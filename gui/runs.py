@@ -363,9 +363,11 @@ def traits(name, cache_dir):
     import data_traits  # numpy / pandas, loaded on first use
     t = data_traits.traits(name)
     os.makedirs(cache_dir, exist_ok=True)
-    with open(cache + '.tmp', 'w', encoding='utf-8') as f:
+    import threading
+    tmp = f'{cache}.{os.getpid()}-{threading.get_ident()}.tmp'  # two requests for one dataset must not share it
+    with open(tmp, 'w', encoding='utf-8') as f:
         json.dump(t, f)
-    os.replace(cache + '.tmp', cache)
+    os.replace(tmp, cache)
     return t
 
 

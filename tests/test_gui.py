@@ -117,6 +117,17 @@ class ConfigTest(unittest.TestCase):
             self.assertIsNone(runs.lookup('ETTh1_96_96_DLinear_dwt_s2022', done))
             self.assertEqual(runs.summary(d), {'ETTh1': {'DLinear': {'dwt': .4, 'base': .5}}})
 
+    def test_run_experiment_refuses_non_exports(self):
+        sys.path.insert(0, os.path.join(ROOT, 'scripts'))
+        import run_experiment
+        with tempfile.TemporaryDirectory() as d:
+            for body in ('[1, 2]', '{"format": "x"}', '{"format": "tsgui-experiment", "version": 99}'):
+                path = os.path.join(d, 'e.json')
+                with open(path, 'w') as f:
+                    f.write(body)
+                with self.assertRaises(SystemExit):
+                    run_experiment.load(path)
+
     def test_compare_uses_matched_runs_only(self):
         with tempfile.TemporaryDirectory() as d:
             lines = []

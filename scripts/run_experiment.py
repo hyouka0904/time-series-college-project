@@ -27,8 +27,8 @@ FORMAT, VERSION = 'tsgui-experiment', 1
 def load(path):
     with open(path, encoding='utf-8') as f:
         o = json.load(f)
-    if o.get('format') != FORMAT:
-        raise SystemExit(f'{path}: not a GUI export (format {o.get("format")!r})')
+    if not isinstance(o, dict) or o.get('format') != FORMAT:
+        raise SystemExit(f'{path}: not a GUI export (format {o.get("format") if isinstance(o, dict) else None!r})')
     if not isinstance(o.get('version'), int) or o['version'] > VERSION:
         raise SystemExit(f'{path}: version {o.get("version")} is newer than this script ({VERSION})')
     return o
