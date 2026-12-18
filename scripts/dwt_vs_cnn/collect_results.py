@@ -154,12 +154,15 @@ def main():
 
     avg = s.groupby(['dataset', 'backbone', 'variant'])[['mse', 'mae']].mean().reset_index()
     lines = ['# DWT vs CNN results', '', 'MSE averaged over the four horizons; seeds per cell in summary.csv.', '']
-    for ds, g in avg.groupby('dataset'):
+    base_mse = avg[avg['backbone'] == REFERENCE].set_index('dataset')['mse']
+    for ds, g in avg[~avg['backbone'].isin(BASELINES)].groupby('dataset'):  # baselines: one note, not rows of NaN
         t = g.pivot(index='backbone', columns='variant', values='mse')
         if 'base' in t:
             for v in [c for c in t.columns if c != 'base']:
                 t[f'{v} vs base'] = (t[v] / t['base'] - 1).map(lambda x: f'{x:+.1%}')
         lines += [f'## {ds}', '', t.to_markdown(floatfmt='.3f'), '']
+        if ds in base_mse:
+            lines += [f'{REFERENCE} (no training): {base_mse[ds]:.3f}', '']
 
     # paired wins per (dataset, backbone, pred_len, seed) against base and against norm
     piv = df.pivot_table(index=['dataset', 'backbone', 'seq_len', 'pred_len', 'seed'], columns='variant', values='mse')
