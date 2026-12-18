@@ -87,6 +87,8 @@ Crossformer、MICN 的 PDF 由使用者手動下載（OpenReview 擋自動下載
 
 **修正後重跑**（2026-12-17，單一 seed，[paper_checks.md](paper_checks.md)）：PatchTST（+0.003）、MICN 兩種模式（+0.002～+0.005）、FEDformer-f 96～336（±0.005）幾乎等於論文；Autoformer ETTm2 四個長度 −0.029～+0.026、Transformer 兩組平均 ±6%、WPMixer +0.012（batch 64，論文 256）在單次執行的誤差範圍內。差最多的是 Crossformer 672→288（+0.033 / +0.040），只跑一次，暫不視為實作問題。FEDformer-w 四個長度與 FEDformer-f 720 因 OOM 失敗（當時 GPU 上另有一個 1.6 GiB 的程式），待 GPU 空出後以同一 batch 32 重跑。
 
+**空卡重跑**（2026-12-19）：FEDformer-f 720 為 0.421 / 0.420，論文 0.421 / 0.415（+0.000 / +0.005）。FEDformer-w 四個長度在空的 6 GiB 卡上仍 OOM：batch 32 時 PyTorch 本身就配置了 5.4 GiB（多小波的 `evenOdd` 矩陣乘法），需要更大的卡，或改 batch 16 做非論文設定的對照。
+
 ## 五、新增模型（2026-12-18，從作者程式移植）
 
 上游 TSLib 從 2026 年 4 月起只做維護，以下十個模型由 Claude 從作者公開的程式移植，檔頭註明來源 repo、commit 與授權（皆為 Apache-2.0 或 MIT）。移植時逐行對照作者程式；作者用到的訓練設定（輔助損失、損失函數、學習率排程、週期索引）一併補進共用流程。單元測試在 `tests/test_added_models.py`，論文對照在 `scripts/paper_checks.py`（ETTh1，作者的 ETTh1 腳本設定）。
@@ -105,6 +107,11 @@ Crossformer、MICN 的 PDF 由使用者手動下載（OpenReview 擋自動下載
 | DUET | KDD 2025，decisionintelligence/DUET dcc6e67 | `--num_experts`、`--duet_k`、`--CI`；TFB 用 `--loss Huber` 或 MAE | 專家負載平衡損失放在 `model.aux_loss`；RevIN、series_decomp 用 TSLib 版本（相同） |
 
 共用流程的新增（`exp/exp_long_term_forecasting.py`、`utils/tools.py`、`run.py`）：`--loss Huber/TFMAE`、`--loss_weight arctan`、`--vali_loss`（驗證與 early stopping 另用一種損失）、`--lradj sigmoid` 與 `TST`（每個 batch 更新的 one-cycle，`--pct_start`）、模型的 `aux_loss` 屬性。未知的 `--lradj` 現在會直接報錯，以前是在第一個 epoch 結束時才出現 NameError。
+
+**論文對照**（2026-12-19，ETTh1 預測 96 步，單一 seed，[paper_checks.md](paper_checks.md)）：九個模型都跑完，MSE 和論文的差距如下。
+- CycleNet +0.001、TQNet +0.006、SparseTSF −0.000、FITS +0.000、SOFTS +0.001、xPatch −0.006、TimeKAN +0.010、TimeBridge +0.002。
+- 差最多的是 TimeBase（+0.020 / +0.002，論文 0.349）。只跑一次，MAE 幾乎相同，暫不視為移植問題。
+- DUET 不在對照內（見下）。
 
 限制：
 - 只支援長期與短期預測。

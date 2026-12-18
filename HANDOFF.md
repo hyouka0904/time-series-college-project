@@ -37,7 +37,7 @@
 | T1 | 單元測試 | `python tests/test_multires.py`（應印出 9 行 `ok`）；`python -m pytest -q tests/test_graph.py tests/test_graph_spec.py tests/test_gui.py tests/test_collect.py tests/test_run_script.py` | ✅ 9 ok；pytest 48 passed（2026-12-16） |
 | T2 | 資料集 | 放到 `./dataset/`（本機沒有的檔案，TSLib 會改從 huggingface.co 下載）。確認這些檔案都在：`ETT-small/ETTh1.csv ETTh2.csv ETTm1.csv ETTm2.csv`、`exchange_rate/exchange_rate.csv`、`weather/weather.csv`、`illness/national_illness.csv` | ✅ `scripts/fetch_replay.py` 下載並驗證 |
 | T3 | 計時 | `python scripts/dwt_vs_cnn/run_matrix.py --datasets ETTh1 --pred_lens 96 --seeds 2021`，共 20 個 run。記下每個 backbone × 變體的耗時，估算 T4 的總時數，寫在下方「計時結果」 | ✅ 20/20（iTransformer_cnn 先因 in-place 錯誤失敗，414a5c2 修正後補跑）；P0 估 5～11 天，見下方 |
-| T4 | **P0 主實驗**（1200 runs） | `python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --keep_going` | 🔄 seed 2021（380 個）：364 個一次跑完（12-18 13:08），16 個 Autoformer 720 OOM，整組改 batch 16 重跑中（12-19 早上 14/16）；之後補 seed 2022、2023 |
+| T4 | **P0 主實驗**（1200 runs） | `python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --keep_going` | 🔄 seed 2021（380 個）✅ 全部完成：364 個 batch 32，Autoformer 720 的 16 個 batch 16（12-19 04:55 完成）。還要補 seed 2022、2023 |
 | T5a | 頻率特性 | `python scripts/dwt_vs_cnn/spectral_stats.py` | ⬜ |
 | T5 | 彙整 P0 | `python scripts/dwt_vs_cnn/collect_results.py`，把 `results_dwt_vs_cnn/summary.md` 貼到下方「最新結果」 | ⬜ |
 | T6 | P1：ETTm1/ETTm2 | `python scripts/dwt_vs_cnn/run_matrix.py --preset p1 --keep_going` | ⬜ |
@@ -64,10 +64,10 @@
 
 | # | 任務 | 做法 | 狀態 |
 |---|---|---|---|
-| D1 | 論文對照 | `doc/model_audit.md` 第三節每個 ⬜ 的模型：讀上游 README 連結的論文（arXiv / OpenReview），和 `models/<名稱>.py` 比對架構、正規化、預設超參數。把 ⬜ 改成 ✅ 或 ❌，附差異說明；確定是 bug 的另外修並寫進第一節。先做專題會用到的五個 backbone（DLinear、TSMixer、Transformer、Autoformer、iTransformer）和 WPMixer | 🔄 codex 完成第三節；Claude 補查出 4 個遺漏並修正（見上），`scripts/paper_checks.py` 26 個重跑：21 個完成，與論文差距多在 ±0.03 內（見 `doc/model_audit.md` 第四節）；FEDformer-w ×4、FEDformer-f 720 因 OOM 失敗待重跑；Crossformer、MICN 由使用者提供 PDF 後核對完成（Crossformer 嵌入/填補/截取修正，MICN 補 mean 模式） |
+| D1 | 論文對照 | `doc/model_audit.md` 第三節每個 ⬜ 的模型：讀上游 README 連結的論文（arXiv / OpenReview），和 `models/<名稱>.py` 比對架構、正規化、預設超參數。把 ⬜ 改成 ✅ 或 ❌，附差異說明；確定是 bug 的另外修並寫進第一節。先做專題會用到的五個 backbone（DLinear、TSMixer、Transformer、Autoformer、iTransformer）和 WPMixer | 🔄 codex 完成第三節；Claude 補查出 4 個遺漏並修正（見上），`scripts/paper_checks.py` 26 個重跑：21 個完成，與論文差距多在 ±0.03 內（見 `doc/model_audit.md` 第四節）；FEDformer-f 720 空卡重跑完成（+0.000）；FEDformer-w ×4 在空的 6 GiB 卡上仍 OOM（batch 32 需要超過 5.4 GiB），需要更大的卡；Crossformer、MICN 由使用者提供 PDF 後核對完成（Crossformer 嵌入/填補/截取修正，MICN 補 mean 模式） |
 | D2 | 報告修正（不用等結果的部分） | 照 `doc/report_review.md` 的 B（方法描述與實際程式不一致）、C（引用）、D（用詞與寫作）改報告草稿。B 的 batch/patience 要先等使用者決定（見「待決事項」） | ✅ 照實際值（batch 32、patience 3）改報告；B、C、D 全部完成，上傳為 Drive 的「專題_修正.docx」（原檔不動）。表 3.2 原檔沒有任何粗體，已刪掉「優於 baseline 者以粗體表示」；在 Word 裡按 F9 更新欄位不會改變編號 |
 | D3 | 報告修正（要等結果的部分） | T5 跑完後照 `doc/report_review.md` 的 A 改結論：小波的貢獻看 `dwt` 對 `norm`；表格報 3 個 seed 的平均±標準差和 Wilcoxon p 值；頻譜統計和 Spearman ρ；成本數據 | ⬜ |
-| D4 | 新增模型（使用者要求，與專題無關） | 從作者程式移植 CycleNet、TQNet、SparseTSF、FITS、TimeBase、SOFTS、xPatch、TimeKAN、TimeBridge、DUET，見 `doc/model_audit.md` 第五節；`python scripts/paper_checks.py --cases CycleNet TQNet SparseTSF FITS TimeBase SOFTS xPatch TimeKAN TimeBridge` | 🔄 程式與 CPU 測試完成（`tests/test_added_models.py`）；9 個 ETTh1 論文對照排在 P0 seed 2021 之後（GPU）。DUET 的論文數字是 TFB 協定，不放進對照 |
+| D4 | 新增模型（使用者要求，與專題無關） | 從作者程式移植 CycleNet、TQNet、SparseTSF、FITS、TimeBase、SOFTS、xPatch、TimeKAN、TimeBridge、DUET，見 `doc/model_audit.md` 第五節；`python scripts/paper_checks.py --cases CycleNet TQNet SparseTSF FITS TimeBase SOFTS xPatch TimeKAN TimeBridge` | ✅ 程式與 CPU 測試完成（`tests/test_added_models.py`）；9 個 ETTh1 論文對照完成（2026-12-19）：差距多在 ±0.01 內，TimeBase +0.020 最大（見 `doc/model_audit.md` 第五節）。DUET 的論文數字是 TFB 協定，不放進對照 |
 
 ### 功能改進（2026-12-18 使用者要求：參考 GitHub 上同類專案，六項全做，文件與導覽同步）
 
