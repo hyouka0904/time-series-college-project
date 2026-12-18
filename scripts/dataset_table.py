@@ -149,13 +149,16 @@ def add(name, text, target=None, seq_len=None):
     pls = default_pred_lens(train, test, seq_len)
     if not pls:
         raise DatasetError(f'資料太短：{rows} 列切 70/10/20 後放不下 seq_len={seq_len} 加任何預測長度')
-    entry = dict(file=f'{name}.csv', channels=int(values.shape[1]), rows=rows, target=target, freq=freq,
+    import hashlib
+    body = text if text.endswith('\n') else text + '\n'
+    entry = dict(file=f'{name}.csv', sha256=hashlib.sha256(body.encode('utf-8')).hexdigest(),
+                 channels=int(values.shape[1]), rows=rows, target=target, freq=freq,
                  period=period, seq_len=seq_len, pred_lens=pls, start=str(dates.iloc[0]), end=str(dates.iloc[-1]),
                  interval_s=float(steps.median()), columns=[str(c) for c in values.columns[:50]])
     os.makedirs(USER_DIR, exist_ok=True)
     tmp = os.path.join(USER_DIR, f'.{name}.csv.tmp')
     with open(tmp, 'w', encoding='utf-8', newline='') as f:
-        f.write(text if text.endswith('\n') else text + '\n')
+        f.write(body)
     os.replace(tmp, os.path.join(USER_DIR, entry['file']))
     idx = user()
     idx[name] = entry

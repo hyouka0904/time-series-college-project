@@ -178,7 +178,7 @@ def test_tour_waits_for_the_user_and_moves_on(browser, backend):
     assert tour_title(page) == '用自己的資料'
     page.click('.node:has-text("資料集")')
     page.wait_for_function("document.querySelector('#tourBox h2').textContent === '產生的指令'")
-    for _ in range(2):
+    for _ in range(3):
         page.click('#tourBox [data-t="next"]')
     assert tour_title(page) == '排程器'
     page.click('#t-sched')
@@ -194,7 +194,7 @@ def test_tour_on_phone(browser):
     page, errors = open_page(browser, 'file://' + PAGE + '?tour=1', tour=True,
                              viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
     page.wait_for_selector('#tourBox.on')
-    for _ in range(14):
+    for _ in range(16):
         box = page.evaluate("(r => [r.left, r.right, r.top, r.bottom])(document.querySelector('#tourBox').getBoundingClientRect())")
         assert box[0] >= 0 and box[1] <= 390 and box[2] >= 0 and box[3] <= 844, box
         if page.is_visible('#tourBox [data-t="finish"]'):
@@ -240,3 +240,39 @@ def test_results_relative_to_seasonal_naive(browser, backend):
     page.wait_for_function("document.querySelector('#t-sched').getAttribute('aria-selected') === 'true'")
     page.wait_for_selector('.job:has-text("基準")')
     assert errors == []
+
+
+def test_export_import_and_replay(browser, backend, tmp_path):
+    page, errors = open_page(browser, backend, viewport={'width': 1400, 'height': 900})
+    page.select_option('#preset', 'moe')  # mixed backbones: a Graph-model experiment
+    page.wait_for_function("document.querySelector('#pvnote')?.textContent.includes('_Mixed_graph_s')")
+    with page.expect_download() as dl:
+        page.click('#expBtn')
+    path = tmp_path / 'exp.json'
+    dl.value.save_as(path)
+    import json
+    o = json.loads(path.read_text())
+    assert o['format'] == 'tsgui-experiment' and o['version'] == 1 and o['runs'][0]['mid'].startswith('ETTh1_96_96_Mixed_graph_s')
+    n_nodes = len(o['graph']['nodes'])
+    page.select_option('#preset', 'base')
+    assert page.evaluate('document.querySelectorAll(".node").length') != n_nodes
+    page.set_input_files('#impFile', str(path))
+    page.wait_for_function(f'document.querySelectorAll(".node").length === {n_nodes}')
+    page.click('#t-cmd')
+    page.wait_for_function("document.querySelector('#pvnote')?.textContent.includes('_Mixed_graph_s')")
+    # broken files are refused with a message and leave the canvas alone
+    page.evaluate("window.TSGUI.importExp('{\"format\":\"other\"}')")
+    assert 'format' in page.text_content('#toast')
+    page.evaluate("window.TSGUI.importExp(JSON.stringify({format:'tsgui-experiment',version:1,graph:{nodes:[{id:'n1',type:'evil'}],edges:[]}}))")
+    assert '不認得的節點' in page.text_content('#toast')
+    assert page.evaluate('document.querySelectorAll(".node").length') == n_nodes
+    assert errors == []
+    # the same file runs without the GUI and gives the commands the server previewed
+    sys.path.insert(0, os.path.join(ROOT, 'scripts'))
+    import run_experiment
+    import io
+    from contextlib import redirect_stdout
+    out = io.StringIO()
+    with redirect_stdout(out):
+        run_experiment.main([str(path), '--dry_run', '--graph_dir', str(tmp_path / 'graphs')])
+    assert o['runs'][0]['mid'] in out.getvalue()

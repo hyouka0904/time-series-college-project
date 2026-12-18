@@ -167,6 +167,7 @@ python gui/server.py --fake      # 不跑訓練，用模擬的 run 試介面
 在畫布上拖元件、接線（形狀相同才接得上，接不上會建議插入的形狀工具），按「加入排程」。排程器一次跑一個 run，可以暫停、調整順序、看 loss 曲線與 log；結果比較、小波視覺化、預測檢視讀的是本機的結果檔與資料集。佇列存在 `gui_state/`，重開伺服器會接著排。直接用瀏覽器打開 `gui/static/index.html` 是示範模式（資料是模擬的）。第一次打開會跳出互動導覽，可以跳過；右上角「導覽」可以再看一次（網址加 `?tour=0` 不顯示）。
 
 - **自己的資料**：點資料集節點，在屬性面板下方上傳 CSV（第一欄 `date` 且時間遞增，其他欄都是數值、沒有空值；最後一欄當目標）。檔案存到 `dataset/user/<名稱>.csv`，`dataset/user/index.json` 記下欄數、頻率、週期、預設 seq_len 與放得下的預測長度。執行時當成 TSLib 的 `custom` 資料（切 70/10/20），指令多帶 `--target`、`--freq`。
+- **匯出／匯入**：「匯出」把整張圖、GUI 推導出的設定（`cfg`）、資料集資訊（上傳的資料附 SHA-256）和後端產生的全部指令存成 `<名稱>.tsgui.json`；「匯入」載回畫布（不認得的節點或參數會拒絕或略過）。沒有 GUI 時用 `python scripts/run_experiment.py <檔案> [--dry_run]` 照檔案跑，指令和 model_id 跟排程器一樣，已完成的 run 會略過。
 - **基準**：「結果比較」選「相對 SNaive 基準」，看每個模型比季節性 naive 好多少；「計算基準」會排一個 `scripts/baselines.py` 工作，幾秒就跑完。
 
 跟固定包裝器（base、norm、dwt、dwt_nonorm、cnn、cnn_rand）結構相同的圖照原本的 `--model DWT/CNN` 跑，model_id 也跟 `run_matrix.py` 一樣。其他的圖（各頻段不同 backbone、形狀工具、串接多個 DWT/CNN、backbone 指定輸出長度等）用通用的 `models/Graph.py` 跑：伺服器把圖存成 `gui_state/graphs/<雜湊>.json`，指令是 `--model Graph --graph_spec <檔案>`，model_id 是 `<資料集>_<seq>_<pred>_<backbone 或 Mixed>_graph_s<seed>_cfg-g<雜湊前 8 碼>`。形狀規則在 `layers/graph_spec.py`（網頁裡有同樣的一份），每個預測長度都會檢查。

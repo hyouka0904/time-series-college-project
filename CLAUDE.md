@@ -79,6 +79,7 @@ python -u run.py --task_name long_term_forecast --is_training 1 \
 
 python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --dry_run   # list the experiment matrix
 python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --keep_going
+python scripts/run_experiment.py exp.tsgui.json [--dry_run]       # replay a GUI export (匯出) without the GUI
 python scripts/baselines.py [--datasets ETTh1]                   # Naive / SNaive / Mean on TSLib's test windows -> result file
 python scripts/dwt_vs_cnn/collect_results.py                    # -> results_dwt_vs_cnn/ (adds rel_mse vs SNaive)
 
@@ -111,6 +112,7 @@ Flow: `run.py` parses every argument (one flat argparse namespace shared by all 
 - Behind the CNN wrapper the backbone input requires grad, so a backbone must not modify `x_enc` in place (`x_enc /= stdev` broke backward; fixed in iTransformer, PatchTST, TimeMixer). `tests/test_multires.py::test_backward` runs every backbone through both wrappers.
 - `scripts/dataset_table.py` is the one dataset table (`spec(name)`, `table()`): built-ins from `run_matrix.DATASETS` plus CSVs uploaded through the GUI into `dataset/user/` (`index.json`; tests point `USER_DIR` at a temp folder). User datasets run as `--data custom` with `--target`/`--freq`. Don't name a module `datasets` under `scripts/`: it would shadow HuggingFace `datasets`, which `data_loader.py` imports.
 - `scripts/baselines.py` scores Naive / SNaive / Mean with the real test Dataset (same windows and scaling as run.py) and writes them as `<ds>_<seq>_<pred>_<Method>_base_s0`; `collect_results.add_relative` divides by SNaive. The GUI shows them in 結果比較 (相對 SNaive) and queues them as a scheduler job (`Scheduler.add_baselines`).
+- GUI export format `tsgui-experiment` v1 (`EXP_FORMAT` in the page, `scripts/run_experiment.py`): graph + `cfg` + dataset info + preview commands. `cfg` always goes back through `runs.normalize`; bump the version in both places if the layout changes.
 - `run_matrix.py` and `paper_checks.py` delete a finished run's checkpoint and `pred.npy`/`true.npy` (`scripts/artifacts.py`; `--keep_artifacts` keeps them). Rerunning the same `run_matrix.py` command only runs what is missing from `result_long_term_forecast.txt`, which is how failed runs are retried. `--preset` overwrites `--datasets`/`--seeds`/... given on the command line.
 
 ### GUI (`gui/`)

@@ -146,7 +146,7 @@ body.dockmin #dock{height:auto}body.dockmin .pane.on{display:none}
  #insp.show{display:block;position:fixed;left:0;right:0;bottom:0;max-height:72dvh;z-index:15;border:1px solid var(--line);border-radius:12px 12px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.18)}
  .mob{display:inline-flex;align-items:center}header>.note{display:none}#insp .close{float:right;margin:0 0 8px 8px}}
 @media(max-width:560px){
- header{padding:8px 10px;gap:6px}h1{font-size:20px;flex:1 1 auto;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#run{order:1}header .br{display:block;order:2;flex-basis:100%;height:0}#preset{order:3;flex:1 1 120px;font-size:16px}#undo,#del,#inspBtn,#tourBtn{order:4}header .sp,header>.note,.long{display:none}
+ header{padding:8px 10px;gap:6px}h1{font-size:20px;flex:1 1 auto;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#run{order:1}header .br{display:block;order:2;flex-basis:100%;height:0}#preset{order:3;flex:1 1 120px;font-size:16px}#undo,#del,#inspBtn,#tourBtn,#expBtn,#impBtn{order:4}header .sp,header>.note,.long{display:none}
  header button{padding:6px 10px}
  main{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}#pal{display:flex;gap:6px;overflow-x:auto;padding:8px;border-right:0;border-bottom:1px solid var(--line)}#pal h3{display:none}.chip{flex:none;margin:0}
  #dock{height:38dvh}body.dockbig #dock{height:68dvh}
@@ -169,6 +169,8 @@ body.dockmin #dock{height:auto}body.dockmin .pane.on{display:none}
   </select>
   <button id="undo" title="Ctrl+Z">復原</button>
   <button id="del" title="Delete">刪除<span class="long">節點</span></button>
+  <button id="expBtn" title="把這張圖和訓練設定存成 JSON">匯出</button>
+  <button id="impBtn" title="載入匯出的 JSON">匯入</button><input id="impFile" type="file" accept=".json,application/json" hidden>
   <button id="inspBtn" class="mob" aria-controls="insp">屬性</button>
   <span class="sp"></span>
   <span class="note" id="mode"></span>
@@ -773,6 +775,38 @@ async function preview(c){const tok=++pvTok;try{const d=await api('/api/preview'
     $('#cmd').textContent=d.runs[0].cmd;const n=$('#pvnote');if(n)n.textContent=`後端產生的指令（${d.runs.length} 個 run 的第一個）；model_id ${d.runs[0].mid}`}
   catch(e){if(tok!==pvTok)return;const n=$('#pvnote');if(n){n.textContent='後端拒絕：'+e.message;n.style.color='var(--acc)'}}}
 
+// ---------- export / import (one JSON file per experiment) ----------
+// format tsgui-experiment v1: graph (nodes, edges), cfg (what the server validates; scripts/run_experiment.py
+// replays it without the GUI), dataset info (sha256 of uploaded files) and the commands it runs.
+const EXP_FORMAT='tsgui-experiment',EXP_VERSION=1;
+async function exportExp(){const A=analyse(),d=S.nodes.find(n=>n.type==='dataset'),m=d&&META?.datasets?.[d.p.data];
+  if(!A.cfg)return toast('圖形還有錯誤，修好才能匯出');
+  const o={format:EXP_FORMAT,version:EXP_VERSION,saved:new Date().toISOString(),graph:{nodes:S.nodes,edges:S.edges},cfg:A.cfg,
+    dataset:d?{name:d.p.data,channels:DS[d.p.data],user:!!m?.user,...(m?.user?{rows:m.rows,target:m.target,sha256:m.sha256}:{})}:null};
+  if(LIVE)try{const r=await api('/api/preview',{cfg:A.cfg});o.runs=r.runs}catch(e){return toast('後端拒絕：'+e.message)}
+  const name=`${A.cfg.ds.data}_${A.cfg.variant}_${A.cfg.models.join('-')}.tsgui.json`.replace(/[^A-Za-z0-9_.-]/g,'_');
+  const url=URL.createObjectURL(new Blob([JSON.stringify(o,null,1)],{type:'application/json'}));
+  const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  toast('已匯出 '+name)}
+function importExp(text){let o;try{o=JSON.parse(text)}catch{return toast('不是 JSON 檔')}
+  if(o?.format!==EXP_FORMAT)return toast('不是這個工具匯出的檔案（format 不符）');
+  if(!(o.version<=EXP_VERSION))return toast(`檔案版本 ${o.version} 比這個頁面新，請更新程式`);
+  const g=o.graph;if(!Array.isArray(g?.nodes)||!Array.isArray(g?.edges))return toast('檔案裡沒有圖');
+  const nodes=[],ids=new Set();
+  for(const n of g.nodes){const t=T[n?.type];if(!t||typeof n.id!=='string'||!/^n\d+$/.test(n.id)||ids.has(n.id))return toast('檔案裡有不認得的節點：'+esc(n?.type));
+    const p={};for(const[k,d]of Object.entries(t.p))p[k]=n.p?.[k]??(d.t==='multi'?[...d.v]:d.v);  // unknown keys are dropped
+    nodes.push({id:n.id,type:n.type,x:+n.x||0,y:+n.y||0,p});ids.add(n.id)}
+  const edges=g.edges.filter(e=>ids.has(e?.a)&&ids.has(e?.b)&&T[nodes.find(n=>n.id===e.a).type].outs.some(x=>x[0]===e.ap)&&T[nodes.find(n=>n.id===e.b).type].ins.some(x=>x[0]===e.bp))
+    .map(e=>({a:e.a,ap:e.ap,b:e.b,bp:e.bp}));
+  let warn='';const d=nodes.find(n=>n.type==='dataset');
+  if(d&&!(d.p.data in DS)){warn=`資料集 ${d.p.data} 不在這台機器上${o.dataset?.user?'（是上傳的資料，請先上傳同名 CSV）':''}，暫時改成 ${Object.keys(DS)[0]}`;d.p.data=Object.keys(DS)[0];d.p.pred=[...plOf(d.p.data)]}
+  else if(d&&o.dataset?.sha256&&META?.datasets?.[d.p.data]?.sha256&&o.dataset.sha256!==META.datasets[d.p.data].sha256)warn=`注意：${d.p.data} 的內容和匯出時不同（SHA-256 不符）`;
+  snap();loadGraph(JSON.stringify({nodes,edges}));S.sel=null;render();fit();
+  toast(warn||`已匯入（${nodes.length} 個節點，${o.saved?.slice(0,10)||''} 匯出）`)}
+$('#expBtn').onclick=exportExp;
+$('#impBtn').onclick=()=>$('#impFile').click();
+$('#impFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(f){if(f.size>5*2**20)return toast('檔案太大');importExp(await f.text())}};
+
 // ---------- interactive first-run tour ----------
 // Steps point at an element; steps with `todo` wait for the user to do it and then move on by themselves
 // ("下一步" also works). Skipping or finishing is remembered in localStorage; the 導覽 button replays it.
@@ -790,6 +824,7 @@ const TOUR=[
   {sel:()=>vis($('#insp'))?$('#insp'):$('#inspBtn'),title:'屬性面板',body:'選取的節點的參數在這裡改：backbone、通道數、小波、d_model 等。每次修改都會重新檢查形狀。手機上按「屬性」打開。'},
   {sel:()=>world.querySelector(`.node[data-id="${S.nodes.find(n=>n.type==='dataset')?.id}"]`),title:'用自己的資料',body:'資料集節點選內建資料集，或在屬性面板下方上傳自己的 CSV（第一欄 date，其他欄數值；連上後端才能用）。頻率、週期和預測長度會自動判斷，之後就和內建資料一樣排程。',todo:'點一下「資料集」節點',done:()=>byId(S.sel)?.type==='dataset'},
   {sel:'#dock',title:'產生的指令',body:'這張圖對應的 run.py 指令。和標準的 DWT/CNN 包裝相同的圖會用固定模型名稱，其他圖用 Graph 模型；連上後端時由伺服器再驗證一次。',start:()=>tab('cmd')},
+  {sel:'#expBtn',title:'匯出與匯入',body:'「匯出」把整張圖、訓練設定和產生的指令存成一個 JSON，可以分享或留存；「匯入」載回來。沒有 GUI 時用 python scripts/run_experiment.py <檔案> 照檔案跑。'},
   {sel:'#run',title:'加入排程',body:'把這張圖的每個預測長度都排進佇列。連上 gui/server.py 會真的訓練；直接開 HTML 檔是示範模式，只會模擬。'},
   {sel:'#t-sched',title:'排程器',body:'一次跑一個工作，可以看進度、日誌，暫停或刪除。',todo:'點「排程器」分頁',done:()=>$('#t-sched').getAttribute('aria-selected')==='true'},
   {sel:'#tabs',title:'看結果',body:'「結果比較」可以兩個變體互比，或和不用訓練的基準（SNaive：重複上一個週期）比，按「計算基準」幾秒就算好；「小波視覺化」看 DWT 拆出的子頻段，「預測檢視」比較預測和真實值。'},
@@ -848,7 +883,7 @@ function tourAuto(){const q=new URLSearchParams(location.search).get('tour');
   else{$('#mode').textContent='示範模式：沒有連到後端';seedJobs()}
   preset('dwt');res();tab('cmd');schedUpd();tourAuto()})();
 // hooks for tests (tests/test_gui_browser.py)
-window.TSGUI={build,analyse,load:g=>{loadGraph(typeof g==='string'?g:JSON.stringify(g));render()},tour};
+window.TSGUI={build,analyse,load:g=>{loadGraph(typeof g==='string'?g:JSON.stringify(g));render()},tour,importExp};
 }
 </script>
 </body>
