@@ -6,6 +6,9 @@ Fork of [thuml/Time-Series-Library](https://github.com/thuml/Time-Series-Library
 
 ## Working rules
 
+- Developer docs live in `doc/dev/`: `doc/dev/README.md` lists every feature with a one-line summary and links to its own doc (files, how it works, what to change together, tests, limits). Read the feature's doc before changing it, and update that doc (and the index, for a new feature) in the same commit. Docs describe the current code; status and results go only in `HANDOFF.md`.
+- Before saying whether a task is done, check `HANDOFF.md` instead of relying on memory.
+
 - Reply to the user in Traditional Chinese.
 - Upstream is the `upstream` remote (`thuml/Time-Series-Library`, branch `main`). Keep project changes small and separate from upstream code so merges stay easy.
 - Old results in the 114 上 report came from the DWT wrapper before its bug fixes (see `HANDOFF.md`); do not mix them with new runs.
@@ -100,6 +103,8 @@ python scripts/paper_checks.py [--cases <prefix>] [--summary]   # extra paper ch
 CI: `.github/workflows/gui.yml` runs the GUI and graph-spec tests only (no linter, no model tests in CI). Datasets go in `./dataset/` (not in git; download links in README).
 
 ## Architecture
+
+A summary; each part has its own doc in `doc/dev/` with the details.
 
 Flow: `run.py` parses every argument (one flat argparse namespace shared by all models) → picks an `Exp_*` class by `--task_name` → `exp/exp_basic.py` builds the model → `data_provider/data_factory.py` maps `--data` to a Dataset class (`ETTh1`/`ETTm1`/... or `custom` for any CSV with a `date` column) → train/val/test loop in the Exp class.
 

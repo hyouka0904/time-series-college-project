@@ -1,5 +1,5 @@
 # DWT v.s. CNN as preprocessing on time-series forecasting models
-[上游模型本機評分表](doc/reproduction.md) · [重跑與 GUI 測試](doc/replay_guide.md) · [論文核對](doc/model_audit.md)
+[開發文件（功能索引）](doc/dev/README.md) · [上游模型本機評分表](doc/reproduction.md) · [重跑與 GUI 測試](doc/replay_guide.md) · [論文核對](doc/model_audit.md)
 
 本實驗目標是把 DWT 接到既有的 time-series forecasting backbone 前，驗證這種方法相較於 CNN 前處理、以及不做前處理（baseline），能否穩定帶來效益。
 
