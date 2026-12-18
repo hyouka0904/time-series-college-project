@@ -63,6 +63,10 @@ class Exp_Long_Term_Forecast(Exp_Basic):
         return aux if (aux is not None and self.model.training) else 0.0
  
 
+    def _prob(self):
+        """The model's probabilistic loss (models/Prob.py), or None for point models."""
+        return getattr(getattr(self.model, 'module', self.model), 'prob_loss', None)
+
     def vali(self, vali_data, vali_loader, criterion):
         total_loss = []
         self.model.eval()
@@ -90,7 +94,11 @@ class Exp_Long_Term_Forecast(Exp_Basic):
                 pred = outputs.detach()
                 true = batch_y.detach()
 
-                loss = criterion(pred, true)
+                prob = self._prob()
+                if prob is not None and not getattr(self.args, 'vali_loss', ''):
+                    loss = prob(true, f_dim)  # early stopping on the training objective
+                else:
+                    loss = criterion(pred, true)
 
                 total_loss.append(loss.item())
         total_loss = np.average(total_loss)
@@ -155,7 +163,8 @@ class Exp_Long_Term_Forecast(Exp_Basic):
                     f_dim = -1 if self.args.features == 'MS' else 0
                     outputs = outputs[:, -self.args.pred_len:, f_dim:]
                     batch_y = batch_y[:, -self.args.pred_len:, f_dim:].to(self.device)
-                    loss = criterion(outputs, batch_y) + penalty
+                    prob = self._prob()
+                    loss = (prob(batch_y, f_dim) if prob is not None else criterion(outputs, batch_y)) + penalty
                 train_loss.append(loss.item())
 
                 if (i + 1) % 100 == 0:
@@ -216,6 +225,14 @@ class Exp_Long_Term_Forecast(Exp_Basic):
 
         preds = []
         trues = []
+        prob = self._prob() is not None
+        if prob:  # streamed: all quantiles of all windows would not fit in memory at long horizons
+            pm = getattr(self.model, 'module', self.model)
+            levels = list(pm.levels)
+            lo_l, hi_l = (0.1, 0.9) if {0.1, 0.9} <= set(levels) else (levels[0], levels[-1])
+            pin = np.zeros(len(levels))
+            cover = width = count = 0.0
+            q_los, q_his = [], []
         folder_path = './test_results/' + setting + '/'
         if not os.path.exists(folder_path):
             os.makedirs(folder_path)
@@ -244,12 +261,30 @@ class Exp_Long_Term_Forecast(Exp_Basic):
                 batch_y = batch_y[:, -self.args.pred_len:, :].to(self.device)
                 outputs = outputs.detach().cpu().numpy()
                 batch_y = batch_y.detach().cpu().numpy()
+                if prob:
+                    qs = pm.quantiles(levels).detach().cpu().numpy()  # [B, P, C, Q]
                 if test_data.scale and self.args.inverse:
                     shape = batch_y.shape
-                    if outputs.shape[-1] != batch_y.shape[-1]:
-                        outputs = np.tile(outputs, [1, 1, int(batch_y.shape[-1] / outputs.shape[-1])])
-                    outputs = test_data.inverse_transform(outputs.reshape(shape[0] * shape[1], -1)).reshape(shape)
+
+                    def inv(a, shape=shape):
+                        if a.shape[-1] != shape[-1]:
+                            a = np.tile(a, [1, 1, int(shape[-1] / a.shape[-1])])
+                        return test_data.inverse_transform(a.reshape(shape[0] * shape[1], -1)).reshape(shape)
+                    outputs = inv(outputs)
+                    if prob:
+                        qs = np.stack([inv(qs[..., k]) for k in range(qs.shape[-1])], -1)
                     batch_y = test_data.inverse_transform(batch_y.reshape(shape[0] * shape[1], -1)).reshape(shape)
+                if prob:
+                    qs, yt = qs[:, :, f_dim:], batch_y[:, :, f_dim:, None]
+                    lv = np.asarray(levels)
+                    d = yt - qs
+                    pin += np.maximum(lv * d, (lv - 1) * d).reshape(-1, len(levels)).sum(0)
+                    q_lo, q_hi = qs[..., levels.index(lo_l)], qs[..., levels.index(hi_l)]
+                    cover += float(((yt[..., 0] >= q_lo) & (yt[..., 0] <= q_hi)).sum())
+                    width += float((q_hi - q_lo).sum())
+                    count += q_lo.size
+                    q_los.append(q_lo)
+                    q_his.append(q_hi)
 
                 outputs = outputs[:, :, f_dim:]
                 batch_y = batch_y[:, :, f_dim:]
@@ -296,10 +331,20 @@ class Exp_Long_Term_Forecast(Exp_Basic):
             dtw = 'Not calculated'
 
         mae, mse, rmse, mape, mspe = metric(preds, trues)
-        print('mse:{}, mae:{}, dtw:{}'.format(mse, mae, dtw))
+        extra = ''
+        if prob:
+            # CRPS from the quantile grid: 2 x mean pinball loss over the levels (GluonTS / ProbTS style, unnormalised;
+            # equals MAE for a point forecast). Coverage / width of the central interval [lo_l, hi_l].
+            crps = float(2 * (pin / count).mean())
+            nominal = int(round((hi_l - lo_l) * 100))
+            extra = ', crps:{}, cov{n}:{}, width{n}:{}'.format(crps, cover / count, width / count, n=nominal)
+            np.save(folder_path + 'q_lo.npy', np.concatenate(q_los, 0))
+            np.save(folder_path + 'q_hi.npy', np.concatenate(q_his, 0))
+            np.save(folder_path + 'prob_metrics.npy', np.array([crps, cover / count, width / count, lo_l, hi_l]))
+        print('mse:{}, mae:{}, dtw:{}{}'.format(mse, mae, dtw, extra))
         f = open("result_long_term_forecast.txt", 'a')
         f.write(setting + "  \n")
-        f.write('mse:{}, mae:{}, dtw:{}'.format(mse, mae, dtw))
+        f.write('mse:{}, mae:{}, dtw:{}{}'.format(mse, mae, dtw, extra))
         f.write('\n')
         f.write('\n')
         f.close()

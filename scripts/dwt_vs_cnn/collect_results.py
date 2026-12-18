@@ -24,6 +24,7 @@ ID_RE = re.compile(r'^long_term_forecast_(?P<dataset>[A-Za-z0-9]+)_(?P<seq_len>\
                    r'(?P<backbone>[A-Za-z]+)_(?P<variant>dwt_nonorm|cnn_rand|plain|base|norm|graph|dwt|cnn)_s(?P<seed>\d+)'
                    r'(?:_cfg-(?P<tag>[A-Za-z0-9.-]+))?_')
 METRIC_RE = re.compile(r'mse:(?P<mse>[-\d.eE]+), mae:(?P<mae>[-\d.eE]+)')
+PROB_RE = re.compile(r'crps:(?P<crps>[-\d.eE]+), cov(?P<nominal>\d+):(?P<cov>[-\d.eE]+), width\d+:(?P<width>[-\d.eE]+)')
 COST_RE = re.compile(r'params:(?P<params>\d+) epoch_s:(?P<epoch_s>[\d.]+) epochs:(?P<epochs>\d+) '
                      r'peak_mem_mb:(?P<peak_mem_mb>[\d.]+)')
 
@@ -88,7 +89,12 @@ def parse(path):
                 continue
             m = METRIC_RE.search(line)
             if m and current:
-                rows.append({**current, 'mse': float(m['mse']), 'mae': float(m['mae'])})
+                row = {**current, 'mse': float(m['mse']), 'mae': float(m['mae'])}
+                p = PROB_RE.search(line)  # probabilistic runs (models/Prob.py, tag p<q|g|t>)
+                if p:
+                    row.update(crps=float(p['crps']), cov=float(p['cov']), cov_nominal=int(p['nominal']) / 100,
+                               width=float(p['width']))
+                rows.append(row)
                 current = None
     df = pd.DataFrame(rows)
     if df.empty:
@@ -174,6 +180,13 @@ def main():
         lines += ['', f'## MSE relative to {REFERENCE} (geometric mean over horizons and seeds; < 1 beats it)', '',
                   'Datasets whose period is longer than seq_len (Weather 144 > 96, ILI 52 > 36) fall back to Naive.', '',
                   t.sort_values('all').to_markdown(floatfmt='.3f'), '']
+
+    if 'crps' in df and df['crps'].notna().any():
+        pr = df.dropna(subset=['crps']).groupby(['dataset', 'backbone', 'variant'])[['crps', 'mae', 'cov', 'width']].mean()
+        lines += ['', '## Probabilistic runs (mean over horizons and seeds)', '',
+                  'CRPS from the quantile grid (equals MAE for a point forecast, so CRPS < MAE means the spread helps); '
+                  'cov = share of true values inside the central interval (nominal in cov_nominal, usually 0.8).', '',
+                  pr.to_markdown(floatfmt='.3f'), '']
 
     if 'params' in df:
         c = df.groupby(['backbone', 'variant'])[['params', 'epoch_s', 'peak_mem_mb']].median()

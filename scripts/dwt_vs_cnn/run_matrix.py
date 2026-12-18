@@ -77,9 +77,13 @@ def done_ids(result_file):
         return {line.strip() for line in f if line.startswith('long_term_forecast_')}
 
 
+PROB_TAGS = {'quantile': 'pq', 'gaussian': 'pg', 'student_t': 'pt'}  # same tags as the GUI (gui/runs.py:tag)
+
+
 def build_cmd(ds, pl, bb, var, seed, a):
     root, file, data, ch, sl, ll, _ = DATASETS[ds]
-    model_id = f'{ds}_{sl}_{pl}_{bb}_{var}_s{seed}'
+    prob = getattr(a, 'prob_head', None)
+    model_id = f'{ds}_{sl}_{pl}_{bb}_{var}_s{seed}' + (f'_cfg-{PROB_TAGS[prob]}' if prob else '')
     cmd = [sys.executable, '-u', 'run.py', '--task_name', 'long_term_forecast', '--is_training', '1',
            '--root_path', root, '--data_path', file, '--data', data, '--features', 'M',
            '--model_id', model_id, '--seq_len', str(sl), '--label_len', str(ll), '--pred_len', str(pl),
@@ -90,6 +94,9 @@ def build_cmd(ds, pl, bb, var, seed, a):
            '--seed', str(seed), '--des', 'Exp', '--itr', '1', '--num_workers', str(a.num_workers)]
     extra = VARIANTS[var]
     cmd += ['--model', bb] if extra is None else extra + ['--backbone_model', bb]
+    if prob:  # wrap the whole model in models/Prob.py's distribution head
+        i = cmd.index('--model') + 1
+        cmd[i:i + 1] = ['Prob', '--prob_model', cmd[i], '--prob_head', prob]
     if a.no_gpu:
         cmd.append('--no_use_gpu')
     return model_id, cmd
@@ -112,6 +119,8 @@ def main():
     p.add_argument('--dry_run', action='store_true')
     p.add_argument('--keep_going', action='store_true', help='continue after a failed run')
     p.add_argument('--result_file', default='result_long_term_forecast.txt')
+    p.add_argument('--prob_head', choices=sorted(PROB_TAGS),
+                   help='probabilistic forecasts (models/Prob.py); model_id gets _cfg-pq / pg / pt')
     p.add_argument('--gpus', nargs='+', type=int, help='GPUs to spread runs over (default: whatever run.py picks)')
     p.add_argument('--per_gpu', type=int, default=1, help='runs at the same time on each GPU (CPU processes with --no_gpu)')
     p.add_argument('--log_dir', default='logs/run_matrix', help='per-run logs when running in parallel')

@@ -227,6 +227,14 @@ def build_parser():
     parser.add_argument('--CI', type=int, default=1, help='DUET: channel-independent temporal clustering')
     parser.add_argument('--fc_dropout', type=float, default=0.2, help='DUET: dropout of the output head')
 
+    # probabilistic head (models/Prob.py): --model Prob --prob_model <model> --prob_head <kind>
+    parser.add_argument('--prob_model', type=str, default='DLinear', help='Prob: the point model it wraps')
+    parser.add_argument('--prob_head', type=str, default='quantile', choices=['quantile', 'gaussian', 'student_t'],
+                        help='Prob: distribution of the head')
+    parser.add_argument('--quantiles', type=float, nargs='+', default=None,
+                        help='Prob quantile head: levels (0.5 is always added; default 0.05, 0.10, ..., 0.95)')
+    parser.add_argument('--prob_hidden', type=int, default=256, help='Prob: hidden size of the head')
+
     return parser
 
 
