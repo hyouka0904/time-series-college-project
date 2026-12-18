@@ -382,6 +382,10 @@ class HttpTest(unittest.TestCase):
             code, j = self.call('/api/baselines', {'datasets': ['Up']})
             self.assertEqual((code, j['runs']), (201, 1))
             self.assertEqual(self.call('/api/baselines', {'datasets': 'Up'})[0], 400)
+            code, t = self.call('/api/traits?ds=Up')
+            self.assertEqual((code, t['period'], t['channels']), (200, 24, 3))
+            self.assertTrue(os.listdir(os.path.join(self.tmp.name, 'traits')))  # cached
+            self.assertEqual(self.call('/api/traits?ds=Nope')[0], 404)
             self.call(f'/api/jobs/{j["id"]}/delete', {})
             self.assertEqual(self.call('/api/datasets/Up/delete', {})[0], 200)
             code, sl = self.call('/api/slots', {'gpus': [0, 1], 'per_gpu': 2})

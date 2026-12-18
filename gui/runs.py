@@ -291,6 +291,26 @@ def forecast(setting, sample, channel, root=ROOT):
             'samples': int(pred.shape[0]), 'channels': int(pred.shape[2]), 'sample': sample, 'channel': channel}
 
 
+def traits(name, cache_dir):
+    """scripts/data_traits.py characteristics of one dataset, cached under cache_dir by file size and time."""
+    if name not in dataset_table.table():
+        raise KeyError(name)
+    path = dataset_table.path(name)
+    st = os.stat(path)  # FileNotFoundError when the dataset is not downloaded
+    key = f'{name}-{st.st_size}-{int(st.st_mtime)}'
+    cache = os.path.join(cache_dir, key + '.json')
+    if os.path.exists(cache):
+        with open(cache, encoding='utf-8') as f:
+            return json.load(f)
+    import data_traits  # numpy / pandas, loaded on first use
+    t = data_traits.traits(name)
+    os.makedirs(cache_dir, exist_ok=True)
+    with open(cache + '.tmp', 'w', encoding='utf-8') as f:
+        json.dump(t, f)
+    os.replace(cache + '.tmp', cache)
+    return t
+
+
 def dataset_sample(name, column, start, length, root=ROOT):
     """A slice of one column of a dataset CSV (for the wavelet view)."""
     import csv

@@ -304,3 +304,16 @@ def test_parallel_slots_demo(browser):
     page.click('#slSet')
     page.wait_for_function("document.querySelector('#t-sched').textContent.includes('×3')", timeout=10000)
     assert errors == []
+
+
+def test_traits_tab(browser, backend):
+    page, errors = open_page(browser, 'file://' + PAGE, viewport={'width': 1400, 'height': 900})
+    page.click('#t-trait')
+    assert page.eval_on_selector_all('#p-trait tbody tr', 'r => r.length') >= 7  # demo: the real values
+    assert 'Exchange' in page.text_content('#p-trait')
+    page, errors2 = open_page(browser, backend, viewport={'width': 1400, 'height': 900})
+    page.click('.node:has-text("資料集")')
+    page.click('[data-open="trait"]')
+    page.wait_for_selector('#p-trait.on tbody tr')
+    page.wait_for_function("!document.querySelector('#p-trait').textContent.includes('…')", timeout=60000)
+    assert errors == [] and errors2 == []

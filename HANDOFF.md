@@ -77,7 +77,7 @@
 | F2 | GUI 上傳自己的 CSV（參考 MATLAB Time Series Modeler） | `scripts/dataset_table.py`、`POST /api/datasets`、資料集節點的上傳區；導覽新增「用自己的資料」 | ✅ CPU 實跑：上傳的 CSV 經 GUI 產生的指令跑完 DLinear-dwt 1 epoch，baselines.py 也能算 |
 | F3 | 實驗設定匯出／匯入（參考 BasicTS 的設定檔） | 標題列「匯出」「匯入」，格式 `tsgui-experiment` v1；`scripts/run_experiment.py` 不開 GUI 照檔案跑；導覽新增「匯出與匯入」 | ✅ 瀏覽器測試：匯出 → 換範本 → 匯入還原、壞檔被拒、run_experiment 的 model_id 與後端預覽一致 |
 | F4 | 多 GPU／平行排程（參考 BasicTS） | GUI 排程器「執行槽」（`--gpus`、`--per_gpu`、`POST /api/slots`），每個 run 用 `CUDA_VISIBLE_DEVICES` 綁卡；`run_matrix.py --gpus --per_gpu` | ✅ 測試：4 個槽同時跑、各自拿到 0/0/1/1、縮減槽不中止 run、設定會保存；本機只有一張卡，多卡實機未測 |
-| F5 | 資料特性面板（參考 TFB） | | ⬜ |
+| F5 | 資料特性面板（參考 TFB） | `scripts/data_traits.py`；GUI「資料特性」分頁與 `/api/traits`；`collect_results.py` 特性與增益的 Spearman | ✅ ADF p 值對得上臨界值（−2.86 → 0.050）。P0 seed 2021 線索（n=5，不是結論）：dwt 對 norm 的增益和水準漂移 ρ=1.0、通道相關 ρ=0.9 |
 | F6 | 機率預測（參考 ProbTS） | | ⬜ |
 
 ## 待決事項（需要使用者決定）

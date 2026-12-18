@@ -65,7 +65,7 @@ python -m pytest tests/test_gui.py tests/test_gui_browser.py   # GUI backend + b
 python -m pytest tests/test_graph_spec.py tests/test_graph.py   # graph specs (no torch) / Graph model
 python -m pytest tests/test_multires.py -k cnn   # one test / a subset
 python -m pytest tests/test_paper_models.py tests/test_model_tasks.py   # model equations; every task head forward/backward (CPU)
-python -m pytest tests/test_collect.py tests/test_score_replays.py tests/test_run_matrix.py   # result parsers, parallel runner
+python -m pytest tests/test_collect.py tests/test_score_replays.py tests/test_run_matrix.py tests/test_data_traits.py   # parsers, parallel runner, traits
 python -m pytest -q tests                  # everything; TSLIB_REAL_GUI=1 also runs test_gui_real.py (real DLinear run via the GUI, needs ETTh1 + GPU)
 # PW_CHROMIUM=/usr/bin/google-chrome uses the system Chrome for the browser tests instead of playwright's chromium
 
@@ -81,6 +81,7 @@ python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --dry_run   # list the exper
 python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --keep_going
 python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --gpus 0 1 --per_gpu 2   # 4 runs at a time, logs in logs/run_matrix/
 python scripts/run_experiment.py exp.tsgui.json [--dry_run]       # replay a GUI export (匯出) without the GUI
+python scripts/data_traits.py                                    # dataset characteristics -> results_dwt_vs_cnn/traits.csv
 python scripts/baselines.py [--datasets ETTh1]                   # Naive / SNaive / Mean on TSLib's test windows -> result file
 python scripts/dwt_vs_cnn/collect_results.py                    # -> results_dwt_vs_cnn/ (adds rel_mse vs SNaive)
 
@@ -113,6 +114,7 @@ Flow: `run.py` parses every argument (one flat argparse namespace shared by all 
 - Behind the CNN wrapper the backbone input requires grad, so a backbone must not modify `x_enc` in place (`x_enc /= stdev` broke backward; fixed in iTransformer, PatchTST, TimeMixer). `tests/test_multires.py::test_backward` runs every backbone through both wrappers.
 - `scripts/dataset_table.py` is the one dataset table (`spec(name)`, `table()`): built-ins from `run_matrix.DATASETS` plus CSVs uploaded through the GUI into `dataset/user/` (`index.json`; tests point `USER_DIR` at a temp folder). User datasets run as `--data custom` with `--target`/`--freq`. Don't name a module `datasets` under `scripts/`: it would shadow HuggingFace `datasets`, which `data_loader.py` imports.
 - `scripts/baselines.py` scores Naive / SNaive / Mean with the real test Dataset (same windows and scaling as run.py) and writes them as `<ds>_<seq>_<pred>_<Method>_base_s0`; `collect_results.add_relative` divides by SNaive. The GUI shows them in 結果比較 (相對 SNaive) and queues them as a scheduler job (`Scheduler.add_baselines`).
+- `scripts/data_traits.py` (numpy/pandas only, no statsmodels: own classical decomposition and ADF with MacKinnon p-values, checked against the critical values in `tests/test_data_traits.py`) feeds the GUI 資料特性 tab (`GET /api/traits`, cached in `gui_state/traits/`) and `collect_results.trait_lines`. The demo-mode numbers (`TRD` in the page) are a pasted run of the script.
 - GUI export format `tsgui-experiment` v1 (`EXP_FORMAT` in the page, `scripts/run_experiment.py`): graph + `cfg` + dataset info + preview commands. `cfg` always goes back through `runs.normalize`; bump the version in both places if the layout changes.
 - `run_matrix.py` and `paper_checks.py` delete a finished run's checkpoint and `pred.npy`/`true.npy` (`scripts/artifacts.py`; `--keep_artifacts` keeps them). Rerunning the same `run_matrix.py` command only runs what is missing from `result_long_term_forecast.txt`, which is how failed runs are retried. `--preset` overwrites `--datasets`/`--seeds`/... given on the command line.
 

@@ -57,6 +57,8 @@ main{overflow:hidden;display:grid;grid-template-columns:190px minmax(0,1fr) 270p
 #insp label{display:block;font-size:13px;color:var(--mute);margin:12px 0 4px}
 #insp input,#insp select{width:100%;min-height:40px;font-size:16px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--node)}
 #insp .upl{border-top:1px solid var(--line);margin-top:14px;padding-top:10px}
+.tbar{display:inline-block;width:46px;height:8px;background:var(--line);border-radius:4px;margin-right:6px;vertical-align:middle;overflow:hidden}.tbar b{display:block;height:100%;background:var(--c-data)}.tbar.warn b{background:var(--acc)}
+.tdef{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:13px;max-width:640px;margin:10px 0}.tdef dt{font-weight:600}.tdef dd{margin:0;color:var(--mute)}
 #insp .row{display:flex;gap:6px;flex-wrap:wrap}
 #insp .row label{display:flex;align-items:center;gap:6px;margin:0;color:var(--ink);font-size:14px;min-height:36px}
 #insp .row input{width:auto;min-height:0}
@@ -190,6 +192,7 @@ body.dockmin #dock{height:auto}body.dockmin .pane.on{display:none}
   <div class="pane" id="p-res"></div>
   <div class="pane" id="p-wav"></div>
   <div class="pane" id="p-fc"></div>
+  <div class="pane" id="p-trait"></div>
 </section>
 <div id="pop" role="dialog" aria-label="形狀不符"></div>
 <div id="toast" role="status"></div>
@@ -557,9 +560,9 @@ cv.addEventListener('pointerup',ptrEnd,true);cv.addEventListener('pointercancel'
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),2000)}
 
 // ---------- dock tabs ----------
-const TABS=[['cmd','產生的指令'],['sched','排程器'],['res','結果比較'],['wav','小波視覺化'],['fc','預測檢視']];
+const TABS=[['cmd','產生的指令'],['sched','排程器'],['res','結果比較'],['wav','小波視覺化'],['fc','預測檢視'],['trait','資料特性']];
 $('#tabs').innerHTML=TABS.map(([k,l])=>`<button role="tab" id="t-${k}" data-k="${k}" title="再點一次目前的分頁可收合面板">${l}</button>`).join('')+'<span style="flex:1"></span><button id="big" aria-pressed="false">放大面板</button>';
-function tab(k){document.body.classList.remove('dockmin');for(const[x]of TABS){$('#t-'+x).setAttribute('aria-selected',x===k);$('#p-'+x).classList.toggle('on',x===k)}if(k==='sched')sched();if(k==='wav')wav();if(k==='fc')fc()}
+function tab(k){document.body.classList.remove('dockmin');for(const[x]of TABS){$('#t-'+x).setAttribute('aria-selected',x===k);$('#p-'+x).classList.toggle('on',x===k)}if(k==='sched')sched();if(k==='wav')wav();if(k==='fc')fc();if(k==='trait')traitView()}
 $('#tabs').onclick=e=>{const k=e.target.closest('[data-k]')?.dataset.k;if(!k)return;if($('#t-'+k).getAttribute('aria-selected')==='true')document.body.classList.toggle('dockmin');else tab(k)};
 $('#big').onclick=()=>{document.body.classList.remove('dockmin');const on=document.body.classList.toggle("dockbig");$('#big').setAttribute('aria-pressed',on);$('#big').textContent=on?'縮小面板':'放大面板';if($('#p-sched').classList.contains('on'))sched()};
 
@@ -574,8 +577,8 @@ function setMeta(m){META=m;for(const k of Object.keys(DS))delete DS[k];
 function dsPanel(n){const m=META?.datasets?.[n.p.data];
   const info=m?.user?`<p class="note">自己上傳的資料：${m.rows} 列、${m.channels} 欄，目標欄 <code>${esc(m.target)}</code>，週期 ${m.period} 步（SNaive 用）。切 70/10/20 和 TSLib 的 custom 資料相同。</p>
     <p><button data-act="deluser" data-name="${esc(n.p.data)}">刪除資料集 ${esc(n.p.data)}</button></p>`:'';
-  if(!LIVE)return`<div class="upl"><strong>用自己的資料</strong><p class="note">上傳 CSV 需要連上後端（<code>python gui/server.py</code>）。格式：第一欄 <code>date</code>，其他欄是數值。</p></div>`;
-  return`${info}<div class="upl"><strong>上傳自己的 CSV</strong><p class="note">第一欄叫 <code>date</code>（時間遞增），其他欄都是數值、沒有空值；最後一欄當目標（MS 用）。頻率和週期自動判斷。</p>
+  if(!LIVE)return`<p><button data-open="trait">看資料特性（趨勢、季節、平穩、漂移…）</button></p><div class="upl"><strong>用自己的資料</strong><p class="note">上傳 CSV 需要連上後端（<code>python gui/server.py</code>）。格式：第一欄 <code>date</code>，其他欄是數值。</p></div>`;
+  return`${info}<p><button data-open="trait">看資料特性（趨勢、季節、平穩、漂移…）</button></p><div class="upl"><strong>上傳自己的 CSV</strong><p class="note">第一欄叫 <code>date</code>（時間遞增），其他欄都是數值、沒有空值；最後一欄當目標（MS 用）。頻率和週期自動判斷。</p>
     <label for="upFile">檔案</label><input id="upFile" type="file" accept=".csv,text/csv">
     <label for="upName">名稱（英文字母開頭的英數字）</label><input id="upName" maxlength="32" placeholder="例如 MySales">
     <p><button data-act="upload" class="pri">上傳並使用</button></p></div>`}
@@ -730,6 +733,32 @@ async function res(force){const p=$('#p-res');
   p.querySelector('#rbase').onclick=async()=>{const want=noBase.length?noBase:Object.keys(DS);
     try{const j=await api('/api/baselines',{datasets:want});toast(`已排入基準計算：${want.length} 個資料集`);await poll();tab('sched')}catch(e){toast(e.message)}}}
 
+const TRD={"ETTh1":[7,24,0.854,0.347,0.0,0.857,0.369,0.588,0.019,0.536,0.311],"ETTh2":[7,24,0.962,0.242,0.089,0.429,1.076,0.615,0.01,0.681,0.349],"ETTm1":[7,96,0.721,0.342,0.0,0.857,0.373,0.584,0.012,0.584,0.286],"ETTm2":[7,96,0.945,0.209,0.0,0.714,1.077,0.615,0.004,0.745,0.413],"Exchange":[8,7,0.998,0.001,0.38,0.0,1.047,0.727,0.001,0.747,0.484],"Weather":[21,144,0.718,0.472,0.0,0.762,0.363,0.59,0.0,0.651,0.306],"ILI":[7,52,0.424,0.501,0.0,0.857,1.501,1.557,0.005,0.5,0.744]};  // demo: scripts/data_traits.py on the real datasets (2026-12-18)
+const TRK=['channels','period','trend','season','adf_p','stationary','shift','scale','hf_share','forecast','corr'];
+const TRC=[['trend','趨勢強度','0–1。拆掉季節後，長期走勢解釋了多少變異（Wang 等 2006）。'],
+  ['season','季節強度','0–1。用資料集的週期（period 欄）拆出的季節成分有多強。'],
+  ['stationary','平穩比例','ADF 檢定 p < 0.05 的通道比例（中位數 p 值在滑鼠提示裡）。'],
+  ['shift','水準漂移','|測試段平均 − 訓練段平均| ÷ 訓練段標準差。大於 0.5 時預測值容易整體偏掉，instance norm 通常有幫助。'],
+  ['scale','尺度比','測試段標準差 ÷ 訓練段標準差，偏離 1 表示波動大小變了。'],
+  ['hf_share','高頻占比','頻譜能量落在一半 Nyquist 以上的比例，大約是一層 DWT 的細節 cD 會分到的部分。'],
+  ['forecast','可預測性','1 − 頻譜熵（Goerg 2013）：1 是單一正弦波，0 是白雜訊。'],
+  ['corr','通道相關','通道之間相關係數絕對值的平均；高的資料比較適合跨通道建模。']];
+const TV={data:{},busy:false};
+function paintTraits(){const p=$('#p-trait'),names=LIVE?Object.keys(DS):Object.keys(TRD);
+  if(!LIVE)for(const k of names){const v=TRD[k];TV.data[k]=Object.fromEntries(TRK.map((x,i)=>[x,v[i]]))}
+  const bar=(v,max=1,warn)=>v==null?'—':`<span class="tbar${warn?' warn':''}"><b style="width:${Math.min(1,v/max)*100}%"></b></span>${(+v).toFixed(3)}`;
+  const cell=(k,c)=>{const d=TV.data[k];if(!d)return'<td class="note">…</td>';if(d.err)return`<td class="note" title="${esc(d.err)}">—</td>`;const v=d[c];
+    return c==='shift'?`<td>${bar(v,2,v>.5)}</td>`:c==='scale'?`<td>${bar(v,2,v<.67||v>1.5)}</td>`:c==='stationary'?`<td title="中位數 p = ${(+d.adf_p).toFixed(3)}">${bar(v)}</td>`:`<td>${bar(v)}</td>`};
+  p.innerHTML=`<div class="scroll"><table class="rt"><thead><tr><th>資料集</th><th>通道</th><th>週期</th>${TRC.map(([c,l,t])=>`<th title="${esc(t)}">${l}</th>`).join('')}</tr></thead>
+    <tbody>${names.map(k=>`<tr><th>${esc(k)}</th><td>${TV.data[k]?.err?`<span class="note" title="${esc(TV.data[k].err)}">讀不到資料檔</span>`:TV.data[k]?.channels??''}</td><td>${TV.data[k]?.period??''}</td>${TRC.map(([c])=>cell(k,c)).join('')}</tr>`).join('')}</tbody></table></div>
+    <div class="flex"><dl class="tdef">${TRC.map(([c,l,t])=>`<dt>${l}</dt><dd>${esc(t)}</dd>`).join('')}</dl>
+    <p class="note" style="max-width:380px">都在訓練段上逐通道計算再取中位數（通道多的資料平均挑 32 個）。${LIVE?'第一次算完會存在 gui_state/traits/，資料檔變了才重算。':'示範模式：數字是 scripts/data_traits.py 在真實資料集上的結果。'}指令列版本：<code>python scripts/data_traits.py</code>，collect_results.py 會把結果和 DWT 增益做相關。</p></div>`;
+}
+async function traitView(){paintTraits();if(!LIVE||TV.busy)return;TV.busy=true;
+  for(const k of Object.keys(DS))if(!TV.data[k]){try{TV.data[k]=await api('/api/traits?ds='+encodeURIComponent(k))}catch(e){TV.data[k]={err:e.message}}
+    if($('#p-trait').classList.contains('on'))paintTraits()}
+  TV.busy=false}
+
 // ---------- wavelet view: real single-level DWT, on dataset columns when live ----------
 const WV={haar:[[.7071067811865476,.7071067811865476]],db2:[[-.12940952255092145,.22414386804185735,.836516303737469,.48296291314469025]]};
 function dwt1(x,w){const h=w[0].slice().reverse(),k=h.length,g=h.map((v,i)=>(i%2?-1:1)*h[k-1-i]),n=x.length,a=[],d=[];
@@ -847,7 +876,7 @@ const TOUR=[
   {sel:'#expBtn',title:'匯出與匯入',body:'「匯出」把整張圖、訓練設定和產生的指令存成一個 JSON，可以分享或留存；「匯入」載回來。沒有 GUI 時用 python scripts/run_experiment.py <檔案> 照檔案跑。'},
   {sel:'#run',title:'加入排程',body:'把這張圖的每個預測長度都排進佇列。連上 gui/server.py 會真的訓練；直接開 HTML 檔是示範模式，只會模擬。'},
   {sel:'#t-sched',title:'排程器',body:'上方「執行槽」設定用哪幾張 GPU、每張卡同時跑幾個 run；下面可以看每個 run 的進度、loss 曲線和日誌，暫停或刪除。',todo:'點「排程器」分頁',done:()=>$('#t-sched').getAttribute('aria-selected')==='true'},
-  {sel:'#tabs',title:'看結果',body:'「結果比較」可以兩個變體互比，或和不用訓練的基準（SNaive：重複上一個週期）比，按「計算基準」幾秒就算好；「小波視覺化」看 DWT 拆出的子頻段，「預測檢視」比較預測和真實值。'},
+  {sel:'#tabs',title:'看結果',body:'「結果比較」可以兩個變體互比，或和不用訓練的基準（SNaive：重複上一個週期）比，按「計算基準」幾秒就算好；「小波視覺化」看 DWT 拆出的子頻段，「預測檢視」比較預測和真實值，「資料特性」比較各資料集的趨勢、季節性、平穩性和訓練到測試的漂移。'},
   {title:'完成！',body:'右上角的「導覽」可以隨時再看一次。祝實驗順利。',last:true},
 ];
 const TB=$('#tourBox'),SP=$('#tourSpot');

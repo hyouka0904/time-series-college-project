@@ -149,6 +149,8 @@ python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --keep_going
 python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --keep_going --gpus 0 1 --per_gpu 2
 # 各資料集的頻率特性（細節頻段能量占比等）：results_dwt_vs_cnn/spectral.csv
 python scripts/dwt_vs_cnn/spectral_stats.py
+# 資料特性（趨勢／季節強度、ADF 平穩性、訓練→測試的水準漂移與尺度比、高頻占比、可預測性、通道相關）：results_dwt_vs_cnn/traits.csv
+python scripts/data_traits.py
 # 不用訓練的基準：Naive（重複最後一個值）、SNaive（重複上一個週期）、Mean，用 TSLib 相同的測試視窗與標準化
 python scripts/baselines.py [--datasets ETTh1 ILI]
 # 彙整成表格（含 Wilcoxon 檢定、參數量／每 epoch 秒數、增益與高頻占比的相關、相對 SNaive 的幾何平均）
@@ -170,6 +172,7 @@ python gui/server.py --fake      # 不跑訓練，用模擬的 run 試介面
 
 - **自己的資料**：點資料集節點，在屬性面板下方上傳 CSV（第一欄 `date` 且時間遞增，其他欄都是數值、沒有空值；最後一欄當目標）。檔案存到 `dataset/user/<名稱>.csv`，`dataset/user/index.json` 記下欄數、頻率、週期、預設 seq_len 與放得下的預測長度。執行時當成 TSLib 的 `custom` 資料（切 70/10/20），指令多帶 `--target`、`--freq`。
 - **匯出／匯入**：「匯出」把整張圖、GUI 推導出的設定（`cfg`）、資料集資訊（上傳的資料附 SHA-256）和後端產生的全部指令存成 `<名稱>.tsgui.json`；「匯入」載回畫布（不認得的節點或參數會拒絕或略過）。沒有 GUI 時用 `python scripts/run_experiment.py <檔案> [--dry_run]` 照檔案跑，指令和 model_id 跟排程器一樣，已完成的 run 會略過。
+- **資料特性**：「資料特性」分頁（或資料集節點的按鈕）列出每個資料集的趨勢強度、季節強度、平穩比例（ADF）、訓練到測試的水準漂移與尺度比、高頻占比、可預測性、通道相關，參考 TFB 的特性分析。第一次算完存在 `gui_state/traits/`。有 `results_dwt_vs_cnn/traits.csv` 時，`collect_results.py` 會算各特性和「dwt 對 norm」「norm 對 base」增益的 Spearman 相關（資料集少，只當線索）。
 - **基準**：「結果比較」選「相對 SNaive 基準」，看每個模型比季節性 naive 好多少；「計算基準」會排一個 `scripts/baselines.py` 工作，幾秒就跑完。
 
 跟固定包裝器（base、norm、dwt、dwt_nonorm、cnn、cnn_rand）結構相同的圖照原本的 `--model DWT/CNN` 跑，model_id 也跟 `run_matrix.py` 一樣。其他的圖（各頻段不同 backbone、形狀工具、串接多個 DWT/CNN、backbone 指定輸出長度等）用通用的 `models/Graph.py` 跑：伺服器把圖存成 `gui_state/graphs/<雜湊>.json`，指令是 `--model Graph --graph_spec <檔案>`，model_id 是 `<資料集>_<seq>_<pred>_<backbone 或 Mixed>_graph_s<seed>_cfg-g<雜湊前 8 碼>`。形狀規則在 `layers/graph_spec.py`（網頁裡有同樣的一份），每個預測長度都會檢查。

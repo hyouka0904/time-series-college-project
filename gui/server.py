@@ -98,6 +98,8 @@ def make_handler(sched, info):
                     if not setting:
                         return self._err(404, '這個 run 還沒有測試結果')
                     return self._send(200, runs.forecast(setting, q.get('i', ['0'])[0], q.get('c', ['0'])[0], sched.root))
+                if u.path == '/api/traits':
+                    return self._send(200, runs.traits(q.get('ds', [''])[0], os.path.join(sched.state_dir, 'traits')))
                 if u.path == '/api/sample':
                     return self._send(200, runs.dataset_sample(q.get('ds', [''])[0], q.get('col', [''])[0],
                                                                q.get('start', ['0'])[0], q.get('n', ['192'])[0], sched.root))
