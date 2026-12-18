@@ -5,6 +5,7 @@ parsing is exercised, but trains nothing and writes no result files.
 """
 import argparse
 import math
+import os
 import random
 import sys
 import time
@@ -20,6 +21,7 @@ rnd = random.Random(a.model_id)
 setting = f'long_term_forecast_{a.model_id}_fake'
 target = 0.3 + rnd.random() * 0.3
 stop = max(2, a.epochs - rnd.randint(0, 3))
+print(f'Use GPU: cuda:0 (CUDA_VISIBLE_DEVICES={os.environ.get("CUDA_VISIBLE_DEVICES", "")})', flush=True)
 print(f'>>>>>>>start training : {setting}>>>>>>>>>>>>>>>>>>>>>>>>>>', flush=True)
 for e in range(1, stop + 1):
     for it in (100, 200):

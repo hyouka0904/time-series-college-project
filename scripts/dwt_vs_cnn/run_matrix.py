@@ -20,12 +20,19 @@ Examples
   python scripts/dwt_vs_cnn/run_matrix.py --dry_run
   python scripts/dwt_vs_cnn/run_matrix.py --datasets ETTh1 --backbones DLinear --variants base norm dwt cnn --seeds 2021
   python scripts/dwt_vs_cnn/run_matrix.py --preset p0
+  python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --gpus 0 1 --per_gpu 2   # 4 runs at a time
+
+With --gpus / --per_gpu above one slot, runs go in parallel (each pinned with CUDA_VISIBLE_DEVICES) and each
+run's output goes to <log_dir>/<model_id>.log instead of the terminal.
 """
 import argparse
 import itertools
 import os
+import queue
 import subprocess
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from artifacts import prune  # noqa: E402
 
@@ -105,6 +112,9 @@ def main():
     p.add_argument('--dry_run', action='store_true')
     p.add_argument('--keep_going', action='store_true', help='continue after a failed run')
     p.add_argument('--result_file', default='result_long_term_forecast.txt')
+    p.add_argument('--gpus', nargs='+', type=int, help='GPUs to spread runs over (default: whatever run.py picks)')
+    p.add_argument('--per_gpu', type=int, default=1, help='runs at the same time on each GPU (CPU processes with --no_gpu)')
+    p.add_argument('--log_dir', default='logs/run_matrix', help='per-run logs when running in parallel')
     p.add_argument('--keep_artifacts', action='store_true',
                    help='keep checkpoints/ and pred/true.npy of finished runs (deleted by default to save disk)')
     a = p.parse_args()
@@ -121,22 +131,61 @@ def main():
                 continue
             jobs.append((model_id, cmd))
 
-    print(f'{len(jobs)} runs to do')
-    failed = []
-    for i, (model_id, cmd) in enumerate(jobs, 1):
-        print(f'[{i}/{len(jobs)}] {model_id}', flush=True)
-        if a.dry_run:
-            print('  ' + ' '.join(cmd))
-            continue
-        r = subprocess.run(cmd)
-        if r.returncode == 0 and not a.keep_artifacts:
-            prune(cmd)
-        if r.returncode:
-            failed.append(model_id)
-            if not a.keep_going:
-                sys.exit(f'failed: {model_id}')
+    slots = [g for g in a.gpus for _ in range(a.per_gpu)] if a.gpus else [None] * a.per_gpu
+    print(f'{len(jobs)} runs to do' + (f' on {len(slots)} slots' if len(slots) > 1 else ''))
+    if a.dry_run:
+        for i, (model_id, cmd) in enumerate(jobs, 1):
+            print(f'[{i}/{len(jobs)}] {model_id}\n  ' + ' '.join(cmd))
+        return
+    failed = run_all(jobs, slots, a)
     if failed:
         print('failed runs:\n  ' + '\n  '.join(failed))
+        if not a.keep_going:
+            sys.exit(1)
+
+
+def run_all(jobs, slots, a):
+    """Run `jobs` over `slots` (GPU index or None each). Returns the failed model_ids; without --keep_going
+    no new run starts after the first failure."""
+    free, failed, lock, stop = queue.Queue(), [], threading.Lock(), threading.Event()
+    for dev in slots:
+        free.put(dev)
+    parallel = len(slots) > 1
+    if parallel:
+        os.makedirs(a.log_dir, exist_ok=True)
+
+    def one(i, model_id, cmd):
+        if stop.is_set():
+            return
+        dev = free.get()
+        try:
+            if stop.is_set():
+                return
+            env = dict(os.environ)
+            if dev is not None:
+                env['CUDA_VISIBLE_DEVICES'] = str(dev)
+            where = '' if dev is None else f' (GPU {dev})'
+            print(f'[{i}/{len(jobs)}] {model_id}{where}', flush=True)
+            if parallel:
+                with open(os.path.join(a.log_dir, model_id + '.log'), 'w') as log:
+                    code = subprocess.run(cmd, env=env, stdout=log, stderr=subprocess.STDOUT).returncode
+            else:
+                code = subprocess.run(cmd, env=env).returncode
+            if code == 0 and not a.keep_artifacts:
+                prune(cmd)
+            if code:
+                with lock:
+                    failed.append(model_id)
+                print(f'failed: {model_id} (exit {code})', flush=True)
+                if not a.keep_going:
+                    stop.set()
+        finally:
+            free.put(dev)
+
+    with ThreadPoolExecutor(max_workers=len(slots)) as ex:
+        for f in [ex.submit(one, i, m, c) for i, (m, c) in enumerate(jobs, 1)]:
+            f.result()
+    return failed
 
 
 if __name__ == '__main__':

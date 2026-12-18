@@ -128,6 +128,9 @@ def make_handler(sched, info):
                         raise runs.ConfigError('要給資料集清單')
                     job = sched.add_baselines([str(x) for x in names])
                     return self._send(201, {'id': job['id'], 'runs': len(job['runs'])})
+                if path == '/api/slots':
+                    sched.set_slots(body.get('gpus'), body.get('per_gpu', 1))
+                    return self._send(200, sched.snapshot()['slots'])
                 if path == '/api/preview':
                     rs = runs.build_runs(runs.normalize(body.get('cfg')), info['no_gpu'], sched.graph_dir)
                     return self._send(200, {'runs': [{'mid': r['mid'], 'cmd': 'python ' + shlex.join(r['argv'])} for r in rs]})
@@ -157,20 +160,31 @@ def make_handler(sched, info):
     return Handler
 
 
-def has_gpu():
+def gpu_count():
+    """Visible CUDA devices (respects CUDA_VISIBLE_DEVICES); 0 without torch or CUDA."""
     try:
         import torch
-        return torch.cuda.is_available()
+        return torch.cuda.device_count() if torch.cuda.is_available() else 0
     except ImportError:
-        return False
+        return 0
 
 
-def serve(host='127.0.0.1', port=8765, state_dir=None, fake=False, no_gpu=None, fake_delay=0.3, autostart=True):
-    """Start the server in a background thread; returns (httpd, scheduler)."""
+def has_gpu():
+    return gpu_count() > 0
+
+
+def serve(host='127.0.0.1', port=8765, state_dir=None, fake=False, no_gpu=None, fake_delay=0.3, autostart=True,
+          gpus=None, per_gpu=None):
+    """Start the server in a background thread; returns (httpd, scheduler).
+
+    gpus / per_gpu override the saved slot setting; without either, a new state folder uses every visible GPU.
+    """
     state_dir = state_dir or os.path.join(runs.ROOT, 'gui_state')
+    n = 0 if fake else gpu_count()
     if no_gpu is None:
-        no_gpu = not fake and not has_gpu()
-    sched = Scheduler(state_dir, no_gpu=no_gpu, fake=fake, fake_delay=fake_delay, autostart=autostart)
+        no_gpu = not fake and n == 0
+    sched = Scheduler(state_dir, no_gpu=no_gpu, fake=fake, fake_delay=fake_delay, autostart=autostart, gpus=gpus,
+                      per_gpu=per_gpu, default_gpus=range(n))
     hosts = {'127.0.0.1', 'localhost', '::1', host}
     httpd = ThreadingHTTPServer((host, port), make_handler(sched, {'fake': fake, 'no_gpu': no_gpu, 'hosts': hosts}))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -184,11 +198,15 @@ def main():
     ap.add_argument('--state_dir', help='queue and logs (default: <repo>/gui_state)')
     ap.add_argument('--fake', action='store_true', help='simulate runs instead of starting run.py')
     ap.add_argument('--no_gpu', action='store_true', help='add --no_use_gpu to every run (automatic without CUDA)')
+    ap.add_argument('--gpus', help='GPUs to run on, e.g. 0,1 (default: the saved setting, else every visible GPU)')
+    ap.add_argument('--per_gpu', type=int, help='runs at the same time on each GPU (or CPU processes without GPUs)')
     ap.add_argument('--open', action='store_true', help='open the page in a browser')
     a = ap.parse_args()
-    httpd, sched = serve(a.host, a.port, a.state_dir, a.fake, True if a.no_gpu else None)
+    gpus = None if a.gpus is None else [int(g) for g in a.gpus.replace(',', ' ').split()]
+    httpd, sched = serve(a.host, a.port, a.state_dir, a.fake, True if a.no_gpu else None, gpus=gpus, per_gpu=a.per_gpu)
     url = f'http://{"127.0.0.1" if a.host in ("0.0.0.0", "::") else a.host}:{httpd.server_address[1]}/'
-    print(f'GUI: {url}' + ('  (simulated runs)' if a.fake else '') + ('  (CPU)' if sched.no_gpu and not a.fake else ''))
+    print(f'GUI: {url}' + ('  (simulated runs)' if a.fake else '') + ('  (CPU)' if sched.no_gpu and not a.fake else '')
+          + f'  slots: {", ".join(sched.slot_name(i) for i in range(len(sched.slots)))}')
     if a.open:
         webbrowser.open(url)
     try:

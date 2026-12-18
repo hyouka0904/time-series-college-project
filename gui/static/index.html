@@ -590,7 +590,8 @@ async function delUser(name){if(!confirm(`刪除資料集 ${name}？（檔案會
     render();toast('已刪除 '+name)}catch(err){toast('刪除失敗：'+err.message)}}
 
 // ---------- scheduler ----------
-const SCH={jobs:[],sel:null,run:null,drag:null,log:null};let jseq=1,rs=11;
+const SCH={jobs:[],sel:null,run:null,drag:null,log:null,slots:{gpus:[0],per_gpu:1,names:['GPU 0']}};
+const slotNames=(g,k)=>g.length?g.flatMap(x=>Array(k).fill('GPU '+x)):Array.from({length:k},(_,i)=>'CPU #'+(i+1));let jseq=1,rs=11;
 const rnd=()=>(rs=(rs*16807)%2147483647)/2147483647;
 function mkJob(name,g,c){const runs=[];for(const s of c.seeds)for(const pl of c.preds)runs.push({mid:`${c.ds}_${c.seq}_${pl}_${c.bb}_${c.variant}_s${s}`,pl,s,st:'wait',ep:0,tl:[],vl:[],mse:null,mae:null});
   const j={id:'j'+jseq++,name,g,runs,paused:false,...c};SCH.jobs.push(j);return j}
@@ -599,24 +600,27 @@ function startRun(j,r){Object.assign(r,{st:'run',ep:0,sub:0,tl:[],vl:[],stop:Mat
 function stepEpoch(j,r){const m=target(j,r.pl),e=++r.ep;r.tl.push(m*(.78+.9*Math.exp(-e/2.2))+(rnd()-.5)*m*.03);r.vl.push(m*(.95+.8*Math.exp(-e/2.8))+(rnd()-.5)*m*.05);
   if(e>=r.stop){r.st='done';r.mse=+(m*(.97+rnd()*.06)).toFixed(3);r.mae=+(Math.sqrt(r.mse)*.82).toFixed(3)}}
 const finish=(j,r)=>{startRun(j,r);while(r.st==='run')stepEpoch(j,r)};
-const running=()=>{for(const j of SCH.jobs)for(const r of j.runs)if(r.st==='run')return{j,r};return null};
+const runningAll=()=>SCH.jobs.flatMap(j=>j.runs.filter(r=>r.st==='run').map(r=>({j,r})));
+const running=()=>runningAll()[0]||null;
 const nextRun=()=>{for(const j of SCH.jobs)if(!j.paused){const r=j.runs.find(r=>r.st==='wait');if(r)return{j,r}}return null};
 const jstate=j=>j.runs.every(r=>r.st==='done')?'done':j.runs.some(r=>r.st==='run')?'run':j.paused?'pause':
   j.runs.some(r=>r.st==='fail')&&!j.runs.some(r=>r.st==='wait')?'fail':'wait';
 const SL={done:'完成',run:'執行中',pause:'已暫停',wait:'等待',fail:'有失敗'};
-setInterval(()=>{if(LIVE)return;let c=running();if(!c){c=nextRun();if(!c)return;startRun(c.j,c.r)}   // demo only
-  if(++c.r.sub>=3){c.r.sub=0;stepEpoch(c.j,c.r)}schedUpd()},300);
-async function poll(){if(!LIVE)return;try{const st=await api('/api/state');SCH.jobs=st.jobs;schedUpd()}
+setInterval(()=>{if(LIVE)return;const busy=new Set(runningAll().map(c=>c.r.slot));   // demo only: one simulated run per slot
+  SCH.slots.names.forEach((nm,i)=>{const key=nm+'|'+i;if(busy.has(key))return;const c=nextRun();if(c){startRun(c.j,c.r);c.r.slot=key}});
+  const cs=runningAll();for(const c of cs)if(++c.r.sub>=3){c.r.sub=0;stepEpoch(c.j,c.r)}if(cs.length)schedUpd()},300);
+async function poll(){if(!LIVE)return;try{const st=await api('/api/state');SCH.jobs=st.jobs;if(st.slots)SCH.slots=st.slots;schedUpd()}
   catch(e){$('#t-sched').innerHTML='排程器 <span class="note">⚠ 後端沒有回應</span>'}}
 function schedUpd(){const all=SCH.jobs.flatMap(j=>j.runs),done=all.filter(r=>r.st==='done').length;
-  $('#t-sched').innerHTML=`排程器 <span class="note">${done}/${all.length}${running()?' ●':''}</span>`;
+  const n=runningAll().length;$('#t-sched').innerHTML=`排程器 <span class="note">${done}/${all.length}${n?` ●${n>1?'×'+n:''}`:''}</span>`;
   if($('#p-sched').classList.contains('on')&&!SCH.drag)sched()}
 function card(j,i){const st=jstate(j),k=j.runs.filter(r=>r.st==='done').length,lab=SL[st],fail=j.runs.some(r=>r.st==='fail');
   return`<div class="job${SCH.sel===j.id?' sel':''}" draggable="true" data-j="${j.id}"><div class="jh"><span><span class="note">#${i+1}</span> <b>${esc(j.name)}</b></span><span class="st ${st}">${lab}</span></div>
   <div class="bar"><b style="width:${k/j.runs.length*100}%"></b></div>
   <div class="jf"><span>${k} / ${j.runs.length} run</span><span style="flex:1"></span><button data-a="up" aria-label="往前" ${i?'':'disabled'}>↑</button><button data-a="down" aria-label="往後" ${i<SCH.jobs.length-1?'':'disabled'}>↓</button>
   ${fail?'<button data-a="retry">重跑失敗</button>':''}${st==='done'?'':`<button data-a="pause">${j.paused?'繼續':'暫停'}</button>`}<button data-a="del">刪除</button></div></div>`}
-const runSt=(j,r)=>r.st==='run'?`epoch ${r.ep}/${j.epochs}${r.it?` · iter ${r.it}`:''} <span class="bar mini"><b style="width:${r.ep/j.epochs*100}%"></b></span>`:
+const slotOf=r=>String(r.slot||'').split('|')[0];
+const runSt=(j,r)=>r.st==='run'?`epoch ${r.ep}/${j.epochs}${r.it?` · iter ${r.it}`:''}${r.slot?` · ${esc(slotOf(r))}`:''} <span class="bar mini"><b style="width:${r.ep/j.epochs*100}%"></b></span>`:
   r.st==='done'?'完成':r.st==='fail'?'<span style="color:var(--acc)">失敗</span>':j.paused?'已暫停':'等待';
 function detail(){const j=SCH.jobs.find(x=>x.id===SCH.sel);if(!j)return'<p class="note">點左邊的實驗看裡面每個 run。</p>';
   const r=j.runs[SCH.run];let h=`<div class="cmdhead"><strong>${esc(j.name)}</strong><span class="note">${esc(j.ds)} · L=${j.seq} · ${esc(j.bb)} · 變體 ${esc(j.variant)} · ${j.runs.length} run</span><span style="flex:1"></span>${j.g?'<button data-g>在畫布開啟此架構</button>':''}</div>`;
@@ -627,12 +631,28 @@ function detail(){const j=SCH.jobs.find(x=>x.id===SCH.sel);if(!j)return'<p class
   h+=`<div class="scroll"><table class="rt"><thead><tr><th>model_id</th><th>pred</th><th>seed</th><th>狀態</th><th>MSE</th><th>MAE</th></tr></thead><tbody>${j.runs.map((r,i)=>`<tr class="${r.st!=='wait'?'click':''}${SCH.run===i?' on':''}" data-r="${i}">
     <td class="mono">${esc(r.mid)}</td><td>${r.pl}</td><td>${r.s}</td><td>${runSt(j,r)}</td><td>${r.mse??''}</td><td>${r.mae??''}</td></tr>`).join('')}</tbody></table></div>`;
   return h}
-function sched(){const p=$('#p-sched'),all=SCH.jobs.flatMap(j=>j.runs),done=all.filter(r=>r.st==='done').length,c=running(),sy=p.scrollTop,ly=$('#logbox')?.scrollTop;
-  const note=LIVE?`一次只跑一個 run。調整順序在目前的 run 結束後生效；暫停單一實驗會中止它正在跑的 run，恢復後從頭重跑（TSLib 沒有中途續訓）。結果檔裡已經有的 run 會直接標成完成。可以拖曳卡片排序。`
-    :'示範模式：沒有連到後端，資料是模擬的，約 1 秒一個 epoch。執行 <code>python gui/server.py</code> 後用瀏覽器開它給的網址，就會真的跑 run.py。可以拖曳卡片排序。';
-  p.innerHTML=`<div class="sbar">
+function slotBar(){const sl=SCH.slots,el=document.createElement('div');el.id='slotbar';el.className='ctl';
+  el.innerHTML=`<strong>執行槽</strong><label for="slG">GPU 編號</label><input id="slG" style="width:110px" placeholder="空白 = CPU" value="${esc(sl.gpus.join(' '))}">
+    <label for="slP">每張卡同時跑</label><input id="slP" type="number" min="1" max="16" style="width:70px" value="${sl.per_gpu}"><button id="slSet">套用</button>
+    <span class="note" id="slNames"></span>`;
+  el.querySelector('#slSet').onclick=async()=>{const g=el.querySelector('#slG').value.trim().split(/[\s,]+/).filter(Boolean).map(Number),k=+el.querySelector('#slP').value;
+    if(g.some(x=>!Number.isInteger(x)||x<0)||!(k>=1&&k<=16))return toast('GPU 編號要是非負整數，每張卡 1…16');
+    if(LIVE){try{SCH.slots=await api('/api/slots',{gpus:g,per_gpu:k});await poll()}catch(e){return toast(e.message)}}
+    else SCH.slots={gpus:g,per_gpu:k,names:slotNames(g,k)};
+    toast(`執行槽：${SCH.slots.names.length} 個（${SCH.slots.names.join('、')}）`);sched()};
+  return el}
+function sched(){const p=$('#p-sched'),all=SCH.jobs.flatMap(j=>j.runs),done=all.filter(r=>r.st==='done').length,cs=runningAll(),sy=p.scrollTop,ly=$('#logbox')?.scrollTop;
+  const k=SCH.slots.names.length;
+  const note=(k>1?`同時跑 ${k} 個 run，每個 run 綁一個執行槽（GPU 用 CUDA_VISIBLE_DEVICES 指定，run.py 看到的都是 cuda:0）。`:'一次跑一個 run。')
+    +(LIVE?`改執行槽不會中止正在跑的 run，新的 run 才用新設定。調整順序在下一個 run 開始時生效；暫停單一實驗會中止它所有正在跑的 run，恢復後從頭重跑（TSLib 沒有中途續訓）。結果檔裡已經有的 run 會直接標成完成。可以拖曳卡片排序。`
+    :'示範模式：沒有連到後端，資料是模擬的，約 1 秒一個 epoch。執行 <code>python gui/server.py</code> 後用瀏覽器開它給的網址，就會真的跑 run.py。可以拖曳卡片排序。');
+  if(!p.querySelector('#slotbar')){p.innerHTML='';p.append(slotBar(),Object.assign(document.createElement('div'),{id:'schedBody'}))}
+  const sb=p.querySelector('#slotbar'),fresh=!sb.contains(document.activeElement);
+  if(fresh){sb.querySelector('#slG').value=SCH.slots.gpus.join(' ');sb.querySelector('#slP').value=SCH.slots.per_gpu}
+  sb.querySelector('#slNames').textContent=`目前 ${k} 個：${SCH.slots.names.join('、')}`;
+  p.querySelector('#schedBody').innerHTML=`<div class="sbar">
   <div style="flex:1;min-width:180px"><div class="bar"><b style="width:${all.length?done/all.length*100:0}%"></b></div><span class="note">全部 ${done} / ${all.length} 個 run 完成</span></div>
-  <div>${c?`<span class="note">正在跑</span> <strong>${esc(c.j.name)}</strong> <span class="mono">${esc(c.r.mid)}</span> · epoch ${c.r.ep}/${c.j.epochs}`:'<span class="note">目前沒有在跑的 run</span>'}</div></div>
+  <div>${cs.length?cs.map(c=>`<div><span class="note">${esc(slotOf(c.r)||'正在跑')}</span> <strong>${esc(c.j.name)}</strong> <span class="mono">${esc(c.r.mid)}</span> · epoch ${c.r.ep}/${c.j.epochs}</div>`).join(''):'<span class="note">目前沒有在跑的 run</span>'}</div></div>
   <p class="note">${note}</p>
   <div class="sgrid"><div>${SCH.jobs.map(card).join('')||'<p class="note">排程是空的。在畫布上接好架構後按「加入排程」。</p>'}</div><div>${detail()}</div></div>`;
   p.scrollTop=sy;
@@ -643,8 +663,8 @@ async function jobAct(a,j,i,to){
       else if(a==='del')await api(`/api/jobs/${j.id}/delete`,{});else if(a==='retry')await api(`/api/jobs/${j.id}/retry`,{});
       if(a==='del'&&SCH.sel===j.id)SCH.sel=null;if(a==='pause'&&!j.paused&&j.runs.some(r=>r.st==='run'))toast('已暫停；中止的 run 恢復後會從頭重跑');await poll()}catch(e){toast(e.message)}return}
   if(a==='move'){SCH.jobs.splice(i,1);SCH.jobs.splice(to,0,j)}
-  else if(a==='pause'){j.paused=!j.paused;const r=j.runs.find(r=>r.st==='run');
-    if(j.paused&&r){Object.assign(r,{st:'wait',ep:0,tl:[],vl:[]});toast('已暫停；中止的 run 恢復後會從頭重跑')}else toast(j.paused?'已暫停':'已繼續')}
+  else if(a==='pause'){j.paused=!j.paused;const rs=j.runs.filter(r=>r.st==='run');
+    if(j.paused&&rs.length){rs.forEach(r=>Object.assign(r,{st:'wait',ep:0,tl:[],vl:[],slot:null}));toast('已暫停；中止的 run 恢復後會從頭重跑')}else toast(j.paused?'已暫停':'已繼續')}
   else if(a==='del'){SCH.jobs.splice(i,1);if(SCH.sel===j.id)SCH.sel=null;toast('已刪除：'+j.name)}
   schedUpd();sched()}
 $('#p-sched').addEventListener('click',async e=>{const b=e.target.closest('button'),jc=e.target.closest('.job'),tr=e.target.closest('tr[data-r]');
@@ -672,7 +692,7 @@ $('#run').onclick=async()=>{const A=analyse();if(A.issues.some(i=>i[0]==='e')){t
   SCH.sel=j.id;SCH.run=null;tab('sched');schedUpd();toast(`已加入排程：${j.runs.length} 個 run（模擬）`)};
 function seedJobs(){const cf=(v,seeds)=>({ds:'ETTh1',seq:96,bb:'DLinear',variant:v,preds:[96,192,336,720],seeds,epochs:10});
   const j1=mkJob('ETTh1 · DLinear · base',build('base'),cf('base',[2021]));j1.runs.forEach(r=>finish(j1,r));
-  const j2=mkJob('ETTh1 · DLinear · dwt',build('dwt'),cf('dwt',[2021,2022,2023]));j2.runs.slice(0,5).forEach(r=>finish(j2,r));startRun(j2,j2.runs[5]);stepEpoch(j2,j2.runs[5]);stepEpoch(j2,j2.runs[5]);
+  const j2=mkJob('ETTh1 · DLinear · dwt',build('dwt'),cf('dwt',[2021,2022,2023]));j2.runs.slice(0,5).forEach(r=>finish(j2,r));startRun(j2,j2.runs[5]);j2.runs[5].slot='GPU 0|0';stepEpoch(j2,j2.runs[5]);stepEpoch(j2,j2.runs[5]);
   mkJob('ETTh1 · DLinear · cnn',build('cnn'),cf('cnn',[2021,2022,2023]));
   const j4=mkJob('ETTh1 · DLinear · norm',build('norm'),cf('norm',[2021,2022,2023]));j4.paused=true;
   SCH.sel=j2.id;SCH.run=4}
@@ -826,7 +846,7 @@ const TOUR=[
   {sel:'#dock',title:'產生的指令',body:'這張圖對應的 run.py 指令。和標準的 DWT/CNN 包裝相同的圖會用固定模型名稱，其他圖用 Graph 模型；連上後端時由伺服器再驗證一次。',start:()=>tab('cmd')},
   {sel:'#expBtn',title:'匯出與匯入',body:'「匯出」把整張圖、訓練設定和產生的指令存成一個 JSON，可以分享或留存；「匯入」載回來。沒有 GUI 時用 python scripts/run_experiment.py <檔案> 照檔案跑。'},
   {sel:'#run',title:'加入排程',body:'把這張圖的每個預測長度都排進佇列。連上 gui/server.py 會真的訓練；直接開 HTML 檔是示範模式，只會模擬。'},
-  {sel:'#t-sched',title:'排程器',body:'一次跑一個工作，可以看進度、日誌，暫停或刪除。',todo:'點「排程器」分頁',done:()=>$('#t-sched').getAttribute('aria-selected')==='true'},
+  {sel:'#t-sched',title:'排程器',body:'上方「執行槽」設定用哪幾張 GPU、每張卡同時跑幾個 run；下面可以看每個 run 的進度、loss 曲線和日誌，暫停或刪除。',todo:'點「排程器」分頁',done:()=>$('#t-sched').getAttribute('aria-selected')==='true'},
   {sel:'#tabs',title:'看結果',body:'「結果比較」可以兩個變體互比，或和不用訓練的基準（SNaive：重複上一個週期）比，按「計算基準」幾秒就算好；「小波視覺化」看 DWT 拆出的子頻段，「預測檢視」比較預測和真實值。'},
   {title:'完成！',body:'右上角的「導覽」可以隨時再看一次。祝實驗順利。',last:true},
 ];

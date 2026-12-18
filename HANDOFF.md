@@ -76,7 +76,7 @@
 | F1 | Naive / SNaive / Mean 基準與相對指標（參考 darts、GIFT-Eval） | `scripts/baselines.py`；`collect_results.py` 的 `rel_mse`、幾何平均表；GUI 結果比較「相對 SNaive」與「計算基準」 | ✅ 驗證：SNaive 與 DataLoader 逐視窗算的結果一致（ETTh1 96：0.5122）。P0 seed 2021 的觀察：Exchange 幾乎所有模型都輸 SNaive（Naive 更好） |
 | F2 | GUI 上傳自己的 CSV（參考 MATLAB Time Series Modeler） | `scripts/dataset_table.py`、`POST /api/datasets`、資料集節點的上傳區；導覽新增「用自己的資料」 | ✅ CPU 實跑：上傳的 CSV 經 GUI 產生的指令跑完 DLinear-dwt 1 epoch，baselines.py 也能算 |
 | F3 | 實驗設定匯出／匯入（參考 BasicTS 的設定檔） | 標題列「匯出」「匯入」，格式 `tsgui-experiment` v1；`scripts/run_experiment.py` 不開 GUI 照檔案跑；導覽新增「匯出與匯入」 | ✅ 瀏覽器測試：匯出 → 換範本 → 匯入還原、壞檔被拒、run_experiment 的 model_id 與後端預覽一致 |
-| F4 | 多 GPU／平行排程（參考 BasicTS） | | ⬜ |
+| F4 | 多 GPU／平行排程（參考 BasicTS） | GUI 排程器「執行槽」（`--gpus`、`--per_gpu`、`POST /api/slots`），每個 run 用 `CUDA_VISIBLE_DEVICES` 綁卡；`run_matrix.py --gpus --per_gpu` | ✅ 測試：4 個槽同時跑、各自拿到 0/0/1/1、縮減槽不中止 run、設定會保存；本機只有一張卡，多卡實機未測 |
 | F5 | 資料特性面板（參考 TFB） | | ⬜ |
 | F6 | 機率預測（參考 ProbTS） | | ⬜ |
 

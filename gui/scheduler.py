@@ -1,6 +1,8 @@
-"""Experiment scheduler for the GUI: one run.py process at a time, in job order.
+"""Experiment scheduler for the GUI: run.py processes in job order, one per slot.
 
-State lives in <state_dir>/jobs.json so a restart keeps the queue; a run that was
+Slots: `per_gpu` processes on each GPU in `gpus` (each pinned with CUDA_VISIBLE_DEVICES, so run.py sees
+its card as cuda:0), or `per_gpu` CPU processes when `gpus` is empty. Defaults: every visible GPU, one run each.
+State lives in <state_dir>/jobs.json so a restart keeps the queue and the slot setting; a run that was
 in progress when the server stopped goes back to waiting (TSLib cannot resume a run).
 """
 import json
@@ -20,7 +22,8 @@ FAKE_RUN = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fake_run.py
 
 
 class Scheduler:
-    def __init__(self, state_dir, root=ROOT, no_gpu=False, fake=False, fake_delay=0.3, autostart=True):
+    def __init__(self, state_dir, root=ROOT, no_gpu=False, fake=False, fake_delay=0.3, autostart=True, gpus=None,
+                 per_gpu=None, default_gpus=()):
         self.root, self.no_gpu, self.fake, self.fake_delay = root, no_gpu, fake, fake_delay
         self.state_dir = state_dir
         self.log_dir = os.path.join(state_dir, 'logs')
@@ -28,9 +31,12 @@ class Scheduler:
         os.makedirs(self.log_dir, exist_ok=True)
         self.lock = threading.RLock()
         self.jobs = []
-        self.proc = self.cur = None      # running process and (job, run) dicts
+        self.active = {}                 # slot index -> (process, job, run)
+        self.gpus, self.per_gpu = [] if no_gpu else list(default_gpus), 1   # used when nothing is saved
         self._stop = threading.Event()
         self._load()
+        if gpus is not None or per_gpu is not None:  # command line wins over the saved setting
+            self.set_slots(self.gpus if gpus is None else gpus, per_gpu or self.per_gpu, save=False)
         self.thread = None
         if autostart:
             self.start()
@@ -46,6 +52,10 @@ class Scheduler:
         with open(self._state_file, encoding='utf-8') as f:
             d = json.load(f)
         self.jobs = d.get('jobs', [])
+        sl = d.get('slots')
+        if sl:
+            self.gpus = [] if self.no_gpu else [int(g) for g in sl.get('gpus', [])]
+            self.per_gpu = int(sl.get('per_gpu', 1))
         for j in self.jobs:
             for r in j['runs']:
                 if r['st'] == 'run':
@@ -54,7 +64,7 @@ class Scheduler:
     def _save(self):
         tmp = self._state_file + '.tmp'
         with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump({'jobs': self.jobs}, f, ensure_ascii=False)
+            json.dump({'jobs': self.jobs, 'slots': {'gpus': self.gpus, 'per_gpu': self.per_gpu}}, f, ensure_ascii=False)
         os.replace(tmp, self._state_file)
 
     # ---------- queries ----------
@@ -62,10 +72,38 @@ class Scheduler:
         with self.lock:
             jobs = [{**j, 'runs': [{k: v for k, v in r.items() if k not in ('argv', 'token')} for r in j['runs']]}
                     for j in self.jobs]
-            cur = None
-            if self.cur:
-                cur = {'job': self.cur[0]['id'], 'run': self.cur[0]['runs'].index(self.cur[1])}
-            return {'jobs': jobs, 'current': cur}
+            cur = [{'job': j['id'], 'run': j['runs'].index(r), 'slot': self.slot_name(i)}
+                   for i, (_, j, r) in sorted(self.active.items())]
+            return {'jobs': jobs, 'current': cur,
+                    'slots': {'gpus': self.gpus, 'per_gpu': self.per_gpu, 'names': [self.slot_name(i) for i in range(len(self.slots))]}}
+
+    # ---------- slots ----------
+    @property
+    def slots(self):
+        """Device of each slot: a GPU index, or None for CPU."""
+        return [g for g in self.gpus for _ in range(self.per_gpu)] if self.gpus else [None] * self.per_gpu
+
+    def slot_name(self, i):
+        sl = self.slots
+        dev = sl[i] if i < len(sl) else 'old'  # a slot removed while its run goes on
+        return f'CPU #{i + 1}' if dev is None else f'GPU {dev}' if dev != 'old' else f'#{i + 1}'
+
+    def set_slots(self, gpus, per_gpu, save=True):
+        """Change the slots. Runs already going keep running; new runs start only in the new slots."""
+        if not isinstance(gpus, (list, tuple)) or len(gpus) > 64:
+            raise ValueError('gpus 要是 GPU 編號的清單')
+        gpus = [int(g) for g in gpus]
+        if any(g < 0 or g > 255 for g in gpus) or len(set(gpus)) != len(gpus):
+            raise ValueError('GPU 編號要是 0…255、不重複')
+        if gpus and self.no_gpu:
+            raise ValueError('伺服器以 CPU 模式執行（--no_gpu 或沒有 CUDA），不能指定 GPU')
+        per_gpu = int(per_gpu)
+        if not 1 <= per_gpu <= 16:
+            raise ValueError('每張卡的同時 run 數要在 1…16')
+        with self.lock:
+            self.gpus, self.per_gpu = gpus, per_gpu
+            if save:
+                self._save()
 
     def find(self, job_id):
         for j in self.jobs:
@@ -114,15 +152,14 @@ class Scheduler:
         with self.lock:
             j = self.find(job_id)
             j['paused'] = bool(paused)
-            if paused and self.cur and self.cur[0] is j:
-                self._kill()
+            if paused:
+                self._kill_job(j)
             self._save()
 
     def delete_job(self, job_id):
         with self.lock:
             j = self.find(job_id)
-            if self.cur and self.cur[0] is j:
-                self._kill()
+            self._kill_job(j)
             self.jobs.remove(j)
             self._save()
 
@@ -148,8 +185,8 @@ class Scheduler:
     def stop(self):
         self._stop.set()
         with self.lock:
-            if self.proc:
-                self._kill()
+            for i in list(self.active):
+                self._kill(i)
             self._save()
 
     def _loop(self):
@@ -158,15 +195,22 @@ class Scheduler:
             self._stop.wait(0.5)
 
     def step(self):
-        """Start the next run if nothing is running. Returns True when one was started."""
+        """Start waiting runs in free slots. Returns how many were started."""
+        started = 0
         with self.lock:
-            if self.proc:
-                return False
-            nxt = self._next()
-            if not nxt:
-                return False
-            self._launch(*nxt)
-            return True
+            for i, dev in enumerate(self.slots):
+                if i in self.active:
+                    continue
+                nxt = self._next()
+                if not nxt:
+                    break
+                self._launch(*nxt, slot=i, device=dev)
+                started += 1
+        return started
+
+    @property
+    def busy(self):
+        return bool(self.active)
 
     def _next(self):
         for j in self.jobs:
@@ -177,7 +221,7 @@ class Scheduler:
                     return j, r
         return None
 
-    def _launch(self, job, run):
+    def _launch(self, job, run, slot=0, device=None):
         if self.fake:
             cmd = [sys.executable, '-u', FAKE_RUN, '--model_id', run['mid'], '--epochs', str(job['epochs']),
                    '--delay', str(self.fake_delay)]
@@ -185,17 +229,19 @@ class Scheduler:
             cmd = [sys.executable] + run['argv']
         self._reset(run)
         token = uuid.uuid4().hex
-        run.update(st='run', token=token)
+        run.update(st='run', token=token, slot=self.slot_name(slot))
         env = dict(os.environ, PYTHONUNBUFFERED='1')
+        if device is not None:
+            env['CUDA_VISIBLE_DEVICES'] = str(device)
         log = open(self.log_path(run), 'w', encoding='utf-8')
         log.write('$ ' + ' '.join(cmd[1:]) + '\n')
         proc = subprocess.Popen(cmd, cwd=self.root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True, encoding='utf-8', errors='replace', bufsize=1, start_new_session=POSIX)
-        self.proc, self.cur = proc, (job, run)
-        threading.Thread(target=self._read, args=(proc, run, token, log), daemon=True).start()
+        self.active[slot] = (proc, job, run)
+        threading.Thread(target=self._read, args=(proc, run, token, log, slot), daemon=True).start()
         self._save()
 
-    def _read(self, proc, run, token, log):
+    def _read(self, proc, run, token, log, slot=0):
         # `token` ties this reader to one launch: once the run is stopped (and maybe relaunched),
         # output of the old process must not touch it.
         tail = []
@@ -209,8 +255,8 @@ class Scheduler:
         code = proc.wait()
         log.close()
         with self.lock:
-            if self.proc is proc:
-                self.proc = self.cur = None
+            if self.active.get(slot, (None,))[0] is proc:
+                del self.active[slot]
             if run.get('token') != token:
                 return
             run['token'] = None
@@ -246,24 +292,29 @@ class Scheduler:
 
     @staticmethod
     def _reset(run):
-        run.update(st='wait', ep=0, it=0, tl=[], vl=[], mse=None, mae=None, setting=None, err='', token=None)
+        run.update(st='wait', ep=0, it=0, tl=[], vl=[], mse=None, mae=None, setting=None, err='', token=None, slot=None)
 
-    def _signal(self, sig):
+    @staticmethod
+    def _signal(proc, sig):
         try:
             if POSIX:
-                os.killpg(self.proc.pid, sig)
+                os.killpg(proc.pid, sig)
             else:
-                self.proc.terminate()
+                proc.terminate()
         except ProcessLookupError:
             pass
 
-    def _kill(self):
-        """Stop the current run; it goes back to waiting and restarts from scratch later."""
-        proc, (_, run) = self.proc, self.cur
-        self._signal(signal.SIGTERM)
+    def _kill(self, slot):
+        """Stop the run in `slot`; it goes back to waiting and restarts from scratch later."""
+        proc, _, run = self.active.pop(slot)
+        self._signal(proc, signal.SIGTERM)
         self._reset(run)
-        self.proc = self.cur = None
         threading.Thread(target=self._reap, args=(proc,), daemon=True).start()
+
+    def _kill_job(self, job):
+        for i, (_, j, _) in list(self.active.items()):
+            if j is job:
+                self._kill(i)
 
     @staticmethod
     def _reap(proc):

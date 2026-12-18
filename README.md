@@ -145,6 +145,8 @@ TSLib 原生把這兩者當成不同的 task（`--task_name long_term_forecast` 
 python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --dry_run
 # 執行（已完成的 run 會自動略過，可中斷後續跑）
 python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --keep_going
+# 多張 GPU 平行：每張卡同時 2 個 run，每個 run 的輸出寫到 logs/run_matrix/<model_id>.log
+python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --keep_going --gpus 0 1 --per_gpu 2
 # 各資料集的頻率特性（細節頻段能量占比等）：results_dwt_vs_cnn/spectral.csv
 python scripts/dwt_vs_cnn/spectral_stats.py
 # 不用訓練的基準：Naive（重複最後一個值）、SNaive（重複上一個週期）、Mean，用 TSLib 相同的測試視窗與標準化
@@ -164,7 +166,7 @@ python gui/server.py --open      # http://127.0.0.1:8765，沒有 CUDA 時自動
 python gui/server.py --fake      # 不跑訓練，用模擬的 run 試介面
 ```
 
-在畫布上拖元件、接線（形狀相同才接得上，接不上會建議插入的形狀工具），按「加入排程」。排程器一次跑一個 run，可以暫停、調整順序、看 loss 曲線與 log；結果比較、小波視覺化、預測檢視讀的是本機的結果檔與資料集。佇列存在 `gui_state/`，重開伺服器會接著排。直接用瀏覽器打開 `gui/static/index.html` 是示範模式（資料是模擬的）。第一次打開會跳出互動導覽，可以跳過；右上角「導覽」可以再看一次（網址加 `?tour=0` 不顯示）。
+在畫布上拖元件、接線（形狀相同才接得上，接不上會建議插入的形狀工具），按「加入排程」。排程器依「執行槽」同時跑多個 run（預設每張看得到的 GPU 一個；排程器分頁可以改 GPU 編號和每張卡同時跑幾個，或啟動時給 `--gpus 0,1 --per_gpu 2`；沒有 GPU 時是 CPU 行程數），可以暫停、調整順序、看 loss 曲線與 log；結果比較、小波視覺化、預測檢視讀的是本機的結果檔與資料集。佇列存在 `gui_state/`，重開伺服器會接著排。直接用瀏覽器打開 `gui/static/index.html` 是示範模式（資料是模擬的）。第一次打開會跳出互動導覽，可以跳過；右上角「導覽」可以再看一次（網址加 `?tour=0` 不顯示）。
 
 - **自己的資料**：點資料集節點，在屬性面板下方上傳 CSV（第一欄 `date` 且時間遞增，其他欄都是數值、沒有空值；最後一欄當目標）。檔案存到 `dataset/user/<名稱>.csv`，`dataset/user/index.json` 記下欄數、頻率、週期、預設 seq_len 與放得下的預測長度。執行時當成 TSLib 的 `custom` 資料（切 70/10/20），指令多帶 `--target`、`--freq`。
 - **匯出／匯入**：「匯出」把整張圖、GUI 推導出的設定（`cfg`）、資料集資訊（上傳的資料附 SHA-256）和後端產生的全部指令存成 `<名稱>.tsgui.json`；「匯入」載回畫布（不認得的節點或參數會拒絕或略過）。沒有 GUI 時用 `python scripts/run_experiment.py <檔案> [--dry_run]` 照檔案跑，指令和 model_id 跟排程器一樣，已完成的 run 會略過。

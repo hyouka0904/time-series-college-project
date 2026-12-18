@@ -65,7 +65,7 @@ python -m pytest tests/test_gui.py tests/test_gui_browser.py   # GUI backend + b
 python -m pytest tests/test_graph_spec.py tests/test_graph.py   # graph specs (no torch) / Graph model
 python -m pytest tests/test_multires.py -k cnn   # one test / a subset
 python -m pytest tests/test_paper_models.py tests/test_model_tasks.py   # model equations; every task head forward/backward (CPU)
-python -m pytest tests/test_collect.py tests/test_score_replays.py      # result parsers
+python -m pytest tests/test_collect.py tests/test_score_replays.py tests/test_run_matrix.py   # result parsers, parallel runner
 python -m pytest -q tests                  # everything; TSLIB_REAL_GUI=1 also runs test_gui_real.py (real DLinear run via the GUI, needs ETTh1 + GPU)
 # PW_CHROMIUM=/usr/bin/google-chrome uses the system Chrome for the browser tests instead of playwright's chromium
 
@@ -79,6 +79,7 @@ python -u run.py --task_name long_term_forecast --is_training 1 \
 
 python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --dry_run   # list the experiment matrix
 python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --keep_going
+python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --gpus 0 1 --per_gpu 2   # 4 runs at a time, logs in logs/run_matrix/
 python scripts/run_experiment.py exp.tsgui.json [--dry_run]       # replay a GUI export (匯出) without the GUI
 python scripts/baselines.py [--datasets ETTh1]                   # Naive / SNaive / Mean on TSLib's test windows -> result file
 python scripts/dwt_vs_cnn/collect_results.py                    # -> results_dwt_vs_cnn/ (adds rel_mse vs SNaive)
@@ -121,7 +122,7 @@ Flow: `run.py` parses every argument (one flat argparse namespace shared by all 
 - The page sends `cfg` with the whole graph. `gui/runs.py:normalize` validates every field; the structure comes from `layers/graph_spec.py` (pure Python: `clean` → spec of the nodes feeding the trainer, `check` shape inference for every pred_len, `standard` matches the fixed wrappers). Matching graphs run as `--model DWT/CNN/<backbone>` with `run_matrix.py` naming; others run as `--model Graph --graph_spec gui_state/graphs/<sha1>.json` (variant `graph`, tag `g<hash8>`). Non-default settings add `_cfg-<tag>` after the seed, which `collect_results.py` reports as variant `<variant>+<tag>`. Never pass browser strings to the command line unchecked.
 - Shape rules exist twice: `layers/graph_spec.py` and the `T` catalogue in the page. Change both; `tests/test_gui_browser.py::test_page_and_server_agree_on_shapes` compares them.
 - `models/Graph.py` builds one module per spec node (backbones through `ResolutionBranch` with their own channel count, d_model, e_layers; idwt/icnn reuse their partner's wavelet / filter bank; denorm uses the nearest open norm and the channels a chsel kept) and does a dummy forward at init. `tests/test_graph.py` checks it reproduces `models/DWT.py` exactly on the standard graph.
-- `gui/scheduler.py` runs one process at a time, parses TSLib's stdout for progress, keeps state in `gui_state/jobs.json` and logs in `gui_state/logs/`. There is no global pause (removed: SIGSTOP only worked on POSIX); pausing a job stops its current run, which restarts from scratch on resume. `gui/fake_run.py` stands in for run.py in `--fake` mode and in tests.
+- `gui/scheduler.py` runs one process per slot (`per_gpu` on each GPU in `gpus`, pinned with `CUDA_VISIBLE_DEVICES`; CPU processes when `gpus` is empty; default every visible GPU × 1; `server.py --gpus 0,1 --per_gpu 2` or `POST /api/slots`), parses TSLib's stdout for progress, keeps state (jobs and slot setting) in `gui_state/jobs.json` and logs in `gui_state/logs/`. Running runs live in `Scheduler.active` (slot → process, job, run). Shrinking the slots never kills a run. There is no global pause (removed: SIGSTOP only worked on POSIX); pausing a job stops all its running runs, which restart from scratch on resume. `run_matrix.py --gpus 0 1 --per_gpu N` does the same headless (per-run logs in `logs/run_matrix/`). `gui/fake_run.py` stands in for run.py in `--fake` mode and in tests.
 - First-run tour (`TOUR` in the page): shown once, skip/finish stored in localStorage `tsgui-tour`, `?tour=1` forces it, `?tour=0` suppresses it, the 導覽 button replays it. Browser tests set the key unless they pass `tour=True`, and point `runs.RESULT_FILE` at a temp file so the repo's real results don't leak into the fake backend.
 - The server binds 127.0.0.1, checks the Host header and only accepts JSON POSTs; keep it that way (it starts processes).
 

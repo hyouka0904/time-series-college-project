@@ -143,7 +143,7 @@ class SchedulerTest(unittest.TestCase):
         while time.time() - t0 < timeout:
             self.s.step()
             with self.s.lock:
-                if not self.s.proc and not self.s._next():
+                if not self.s.busy and not self.s._next():
                     return
             time.sleep(0.05)
         self.fail('scheduler did not finish')
@@ -153,7 +153,7 @@ class SchedulerTest(unittest.TestCase):
         b = self.s.add_job('b', '', cfg(tr__seeds='2'))
         self.s.move_job(b['id'], 0)
         self.s.step()
-        self.assertIs(self.s.cur[0], b)
+        self.assertIs(self.s.active[0][1], b)
         self.run_all()
         for j in (a, b):
             for r in j['runs']:
@@ -182,7 +182,7 @@ class SchedulerTest(unittest.TestCase):
         self.assertTrue(self.s.step())
         self.s.delete_job(j['id'])
         self.assertEqual(self.s.jobs, [])
-        self.assertIsNone(self.s.proc)
+        self.assertFalse(self.s.busy)
 
     def test_retry_and_persistence(self):
         j = self.s.add_job('a', '', cfg())
@@ -193,6 +193,44 @@ class SchedulerTest(unittest.TestCase):
         self.s._save()
         again = Scheduler(self.tmp.name, root=self.tmp.name, fake=True, autostart=False)
         self.assertEqual([r['st'] for r in again.jobs[0]['runs']], ['wait'] * 4)
+
+    def test_parallel_slots_pin_gpus(self):
+        self.s.set_slots([0, 1], 2)
+        self.assertEqual(self.s.slots, [0, 0, 1, 1])
+        a = self.s.add_job('a', '', cfg(tr__epochs=30, tr__seeds='1 2 3'))  # 6 runs
+        self.assertEqual(self.s.step(), 4)
+        self.assertEqual(self.s.step(), 0)  # all slots busy
+        snap = self.s.snapshot()
+        self.assertEqual([c['slot'] for c in snap['current']], ['GPU 0', 'GPU 0', 'GPU 1', 'GPU 1'])
+        self.assertEqual(snap['slots']['names'], ['GPU 0', 'GPU 0', 'GPU 1', 'GPU 1'])
+        self.assertTrue(wait_for(lambda: all(os.path.exists(self.s.log_path(r)) and 'CUDA_VISIBLE_DEVICES='
+                                             in open(self.s.log_path(r)).read() for r in a['runs'][:4])))
+        devs = [open(self.s.log_path(r)).read().split('CUDA_VISIBLE_DEVICES=')[1][0] for r in a['runs'][:4]]
+        self.assertEqual(sorted(devs), ['0', '0', '1', '1'])
+        # fewer slots: running runs go on, nothing new starts until a kept slot frees up
+        self.s.set_slots([0], 1)
+        self.assertEqual(len(self.s.active), 4)
+        self.s.pause_job(a['id'])  # stops all four
+        self.assertFalse(self.s.busy)
+        self.s.pause_job(a['id'], False)
+        self.assertEqual(self.s.step(), 1)
+        again = Scheduler(self.tmp.name, root=self.tmp.name, fake=True, autostart=False)
+        self.assertEqual((again.gpus, again.per_gpu), ([0], 1))  # the setting is saved
+        with self.assertRaises(ValueError):
+            self.s.set_slots([0, 0], 1)
+        with self.assertRaises(ValueError):
+            self.s.set_slots([0], 99)
+        cpu = Scheduler(self.tmp.name + '/cpu', root=self.tmp.name, fake=True, autostart=False, no_gpu=True)
+        with self.assertRaises(ValueError):
+            cpu.set_slots([0], 1)
+        cpu.set_slots([], 3)
+        self.assertEqual(cpu.slots, [None, None, None])
+
+    def test_runs_finish_in_parallel(self):
+        self.s.set_slots([], 3)
+        j = self.s.add_job('a', '', cfg(tr__epochs=3, tr__seeds='1 2 3'))
+        self.run_all()
+        self.assertTrue(all(r['st'] == 'done' and r['mse'] is not None for r in j['runs']))
 
     def test_finished_runs_are_not_rerun(self):
         with open(os.path.join(self.tmp.name, runs.RESULT_FILE), 'w') as f:
@@ -346,6 +384,11 @@ class HttpTest(unittest.TestCase):
             self.assertEqual(self.call('/api/baselines', {'datasets': 'Up'})[0], 400)
             self.call(f'/api/jobs/{j["id"]}/delete', {})
             self.assertEqual(self.call('/api/datasets/Up/delete', {})[0], 200)
+            code, sl = self.call('/api/slots', {'gpus': [0, 1], 'per_gpu': 2})
+            self.assertEqual((code, sl['names']), (200, ['GPU 0', 'GPU 0', 'GPU 1', 'GPU 1']))
+            self.assertEqual(self.call('/api/state')[1]['slots']['per_gpu'], 2)
+            self.assertEqual(self.call('/api/slots', {'gpus': 'all', 'per_gpu': 1})[0], 400)
+            self.assertEqual(self.call('/api/slots', {'gpus': [], 'per_gpu': 1})[0], 200)
             self.assertEqual(self.call('/api/datasets/Up/delete', {})[0], 404)
         finally:
             runs.dataset_table.USER_DIR = saved

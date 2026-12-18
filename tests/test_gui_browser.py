@@ -276,3 +276,31 @@ def test_export_import_and_replay(browser, backend, tmp_path):
     with redirect_stdout(out):
         run_experiment.main([str(path), '--dry_run', '--graph_dir', str(tmp_path / 'graphs')])
     assert o['runs'][0]['mid'] in out.getvalue()
+
+
+def test_parallel_slots_live(browser, backend):
+    page, errors = open_page(browser, backend, viewport={'width': 1400, 'height': 900})
+    page.click('#t-sched')
+    page.fill('#slG', '0 1')
+    page.fill('#slP', '2')
+    page.click('#slSet')
+    page.wait_for_function("document.querySelector('#slNames').textContent.includes('4 個')")
+    page.select_option('#preset', 'base')
+    page.click('#run')
+    page.wait_for_function("document.querySelectorAll('#schedBody .sbar > div:last-child > div').length >= 2", timeout=20000)
+    assert 'GPU 1' in page.text_content('#schedBody .sbar')
+    page.fill('#slG', '')
+    page.fill('#slP', '1')
+    page.click('#slSet')  # back to one CPU slot for the other tests
+    page.wait_for_function("document.querySelector('#slNames').textContent.includes('CPU #1')")
+    assert errors == []
+
+
+def test_parallel_slots_demo(browser):
+    page, errors = open_page(browser, 'file://' + PAGE, viewport={'width': 1400, 'height': 900})
+    page.click('#t-sched')
+    page.fill('#slG', '0')
+    page.fill('#slP', '3')
+    page.click('#slSet')
+    page.wait_for_function("document.querySelector('#t-sched').textContent.includes('×3')", timeout=10000)
+    assert errors == []
