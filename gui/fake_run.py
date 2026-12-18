@@ -15,6 +15,7 @@ p.add_argument('--model_id', required=True)
 p.add_argument('--epochs', type=int, default=10)
 p.add_argument('--delay', type=float, default=0.3, help='seconds per epoch')
 p.add_argument('--fail_at', type=int, default=0, help='exit with an error after this epoch (0 = never)')
+p.add_argument('--prob', action='store_true', help='print CRPS / coverage like a models/Prob.py run')
 a = p.parse_args()
 
 rnd = random.Random(a.model_id)
@@ -37,4 +38,5 @@ for e in range(1, stop + 1):
 if stop < a.epochs:
     print('Early stopping')
 print(f'>>>>>>>testing : {setting}<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<', flush=True)
-print(f'mse:{target:.6f}, mae:{math.sqrt(target) * 0.82:.6f}, dtw:Not calculated', flush=True)
+extra = f', crps:{math.sqrt(target) * 0.65:.6f}, cov80:{0.78 + rnd.random() * 0.04:.4f}, width80:1.3' if a.prob else ''
+print(f'mse:{target:.6f}, mae:{math.sqrt(target) * 0.82:.6f}, dtw:Not calculated{extra}', flush=True)

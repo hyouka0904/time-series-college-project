@@ -269,8 +269,10 @@ const T={
    io(n,I,X){const e={},s=I.x,o={};if(s){if(s.k!=='t'||s.ax.map(a=>a[0]).join()!=='B,C,N,Lp')e.x=`需要 [B, C, N, Lp]（Patch 切塊的輸出），收到 ${fmt(s)}`;
      else{const H=String(n.p.h).trim()==='auto'?lenOf(s.ch,X.P):+n.p.h;if(!(H>0))e._='H 要是 auto 或正整數';else o.x=btc(H,get(s,'C'),s.ch)}}return{o,e,need:{x:'[B, C, N, Lp]'}}}},
  trainer:{cat:'訓練',c:'--c-run',name:'訓練 / 評估',ins:[['x','預測']],outs:[['r','結果']],
-   p:{epochs:{t:'num',v:10,l:'epochs'},bs:{t:'num',v:32,l:'batch size'},lr:{t:'num',v:0.0001,l:'learning rate'},patience:{t:'num',v:3,l:'patience'},seeds:{t:'txt',v:'2021 2022 2023',l:'seeds（空白分隔）'}},
-   sum:p=>`${p.epochs} ep · bs ${p.bs} · ${String(p.seeds).trim().split(/\s+/).length} seeds`,
+   p:{epochs:{t:'num',v:10,l:'epochs'},bs:{t:'num',v:32,l:'batch size'},lr:{t:'num',v:0.0001,l:'learning rate'},patience:{t:'num',v:3,l:'patience'},seeds:{t:'txt',v:'2021 2022 2023',l:'seeds（空白分隔）'},
+      prob:{t:'sel',o:['點預測','quantile','gaussian','student_t'],v:'點預測',l:'預測型式（機率預測：分位數／高斯／Student-t）'}},
+   sum:p=>`${p.epochs} ep · bs ${p.bs} · ${String(p.seeds).trim().split(/\s+/).length} seeds${p.prob&&p.prob!=='點預測'?' · '+p.prob:''}`,
+   doc:'機率預測：在整個模型外面包一個分布頭（models/Prob.py），點預測照常算 MSE/MAE，另外報 CRPS（越低越好）和 80% 區間的實際覆蓋率（越接近 0.8 越好）；預測檢視會畫出區間帶。',
    io(n,I,X){const e={},s=I.x;if(s){const ok=isTC(s)&&get(s,'T')===X.P&&(get(s,'C')===X.C||(X.ms&&get(s,'C')===1));
      if(!ok)e.x=`需要 [B, T=${X.P}, C=${X.C}]${X.ms?' 或 C=1':''}，收到 ${fmt(s)}`}return{o:{r:RES},e,need:{x:`[B, T=${X.P}, C=${X.C}]`}}}},
  results:{cat:'輸出',c:'--c-out',name:'結果比較',ins:[['r','結果']],outs:[],p:{},sum:()=>'MSE/MAE 熱圖',tab:'res',io:(n,I)=>resIn(I)},
@@ -473,13 +475,13 @@ function cmdPane(A){
   if(c.variant!=='graph'&&c.dwt&&(c.dwt.wavelet!=='db2'||c.dwt.level!=1))extra+=` --wavelet ${c.dwt.wavelet} --dwt_level ${c.dwt.level}`;
   if(c.variant==='norm')extra+=' --dwt_no_decomp 1';if(c.variant==='dwt_nonorm')extra+=' --mr_norm 0';
   if(c.variant!=='graph'&&c.cnn)extra+=` --cnn_kernel ${c.cnn.kernel} --cnn_init ${c.cnn.init}${c.cnn.freeze==='是'?' --cnn_freeze 1':''}`;
-  const pl=c.ds.pred[0]??96,s=seeds[0];
+  const pl=c.ds.pred[0]??96,s=seeds[0],prob=c.tr.prob&&c.tr.prob!=='點預測'?c.tr.prob:'';
   const one=`python -u run.py --task_name long_term_forecast --is_training 1 \\
   --data ${c.ds.data} --features ${c.ds.features} --seq_len ${c.ds.seq_len} --label_len ${ll} --pred_len ${pl} \\
   --enc_in ${ch} --dec_in ${ch} --c_out ${c.ds.features==='MS'?1:ch} --d_model ${c.bb.d_model} --e_layers ${c.bb.e_layers} \\
-  ${model}${extra} \\
+  ${prob?model.replace('--model ','--model Prob --prob_head '+prob+' --prob_model '):model}${extra} \\
   --train_epochs ${c.tr.epochs} --batch_size ${c.tr.bs} --learning_rate ${c.tr.lr} --patience ${c.tr.patience} --seed ${s} \\
-  --model_id ${c.ds.data}_${c.ds.seq_len}_${pl}_${bbName}_${c.variant}_s${s}${c.variant==='graph'?'_cfg-g<雜湊>':''} --itr 1`;
+  --model_id ${c.ds.data}_${c.ds.seq_len}_${pl}_${bbName}_${c.variant}_s${s}${[c.variant==='graph'?'g<雜湊>':'',prob?'p'+{quantile:'q',gaussian:'g',student_t:'t'}[prob]:''].filter(Boolean).map((t,i)=>(i?'-':'_cfg-')+t).join('')} --itr 1`;
   const n=c.ds.pred.length*seeds.length;
   const warn=c.variant==='graph'?'<p class="note">Graph 模型：圖存成 JSON 規格（gui_state/graphs/），run.py 依規格逐節點建模，所以各頻段可以用不同 backbone，也能用形狀工具。每個 backbone 用自己節點上的 d_model、e_layers。</p>':'';
   p.innerHTML=`<div class="cmdhead"><span class="big">${n}</span><span>個 run（${c.ds.pred.length} 個預測長度 × ${seeds.length} 個 seed）· 變體 <strong>${c.variant}</strong></span><span class="sp" style="flex:1"></span><button id="copy">複製指令</button></div>${warn}
@@ -626,13 +628,14 @@ const slotOf=r=>String(r.slot||'').split('|')[0];
 const runSt=(j,r)=>r.st==='run'?`epoch ${r.ep}/${j.epochs}${r.it?` · iter ${r.it}`:''}${r.slot?` · ${esc(slotOf(r))}`:''} <span class="bar mini"><b style="width:${r.ep/j.epochs*100}%"></b></span>`:
   r.st==='done'?'完成':r.st==='fail'?'<span style="color:var(--acc)">失敗</span>':j.paused?'已暫停':'等待';
 function detail(){const j=SCH.jobs.find(x=>x.id===SCH.sel);if(!j)return'<p class="note">點左邊的實驗看裡面每個 run。</p>';
+  const pj=j.runs.some(r=>r.crps!=null)||/(^|-)p[qgt]$/.test(j.runs[0]?.mid.split('_cfg-')[1]||'');
   const r=j.runs[SCH.run];let h=`<div class="cmdhead"><strong>${esc(j.name)}</strong><span class="note">${esc(j.ds)} · L=${j.seq} · ${esc(j.bb)} · 變體 ${esc(j.variant)} · ${j.runs.length} run</span><span style="flex:1"></span>${j.g?'<button data-g>在畫布開啟此架構</button>':''}</div>`;
   if(r&&(r.tl.length||r.st!=='wait'))h+=`<div class="flex runbox"><div style="flex:1;min-width:260px"><strong class="mono">${esc(r.mid)}</strong> <span class="note"><span style="color:var(--ink)">━ train</span> <span style="color:#ff4a1c">━ val</span> loss</span>${r.tl.length>1?'<svg class="plot" id="lc"></svg>':'<p class="note">還沒有 loss 曲線（至少要兩個 epoch；從結果檔載入的 run 沒有曲線）</p>'}
     ${r.st==='fail'?`<pre>${esc(r.err||'')}</pre>`:''}${LIVE?`<p><button data-log>${SCH.log===r.mid?'隱藏 log':'看 log'}</button></p>${SCH.log===r.mid?'<pre id="logbox">載入中…</pre>':''}`:''}</div>
-    <div style="min-width:150px">${r.st==='done'?`<div class="note">test MSE</div><div class="big">${r.mse??'—'}</div><div class="note">MAE ${r.mae??'—'} · ${r.ep||'?'} epochs${r.ep&&r.ep<j.epochs?'（early stop）':''}</div>${!LIVE||r.setting?'<p><button data-fc>預測檢視</button></p>':''}`:
+    <div style="min-width:150px">${r.st==='done'?`<div class="note">test MSE</div><div class="big">${r.mse??'—'}</div><div class="note">MAE ${r.mae??'—'}${r.crps!=null?` · CRPS ${r.crps} · ${r.cov.nominal}% 區間覆蓋 ${r.cov.value}`:''} · ${r.ep||'?'} epochs${r.ep&&r.ep<j.epochs?'（early stop）':''}</div>${!LIVE||r.setting?'<p><button data-fc>預測檢視</button></p>':''}`:
       r.st==='fail'?'<div class="note">失敗</div><div class="big">×</div>':`<div class="note">訓練中</div><div class="big">${r.ep}/${j.epochs}</div><div class="note">epoch</div>`}</div></div>`;
-  h+=`<div class="scroll"><table class="rt"><thead><tr><th>model_id</th><th>pred</th><th>seed</th><th>狀態</th><th>MSE</th><th>MAE</th></tr></thead><tbody>${j.runs.map((r,i)=>`<tr class="${r.st!=='wait'?'click':''}${SCH.run===i?' on':''}" data-r="${i}">
-    <td class="mono">${esc(r.mid)}</td><td>${r.pl}</td><td>${r.s}</td><td>${runSt(j,r)}</td><td>${r.mse??''}</td><td>${r.mae??''}</td></tr>`).join('')}</tbody></table></div>`;
+  h+=`<div class="scroll"><table class="rt"><thead><tr><th>model_id</th><th>pred</th><th>seed</th><th>狀態</th><th>MSE</th><th>MAE</th>${pj?'<th title="越低越好">CRPS</th><th title="80% 區間實際涵蓋真值的比例，越接近 0.8 越好">覆蓋率</th>':''}</tr></thead><tbody>${j.runs.map((r,i)=>`<tr class="${r.st!=='wait'?'click':''}${SCH.run===i?' on':''}" data-r="${i}">
+    <td class="mono">${esc(r.mid)}</td><td>${r.pl}</td><td>${r.s}</td><td>${runSt(j,r)}</td><td>${r.mse??''}</td><td>${r.mae??''}</td>${pj?`<td>${r.crps??''}</td><td>${r.cov?r.cov.value:''}</td>`:''}</tr>`).join('')}</tbody></table></div>`;
   return h}
 function slotBar(){const sl=SCH.slots,el=document.createElement('div');el.id='slotbar';el.className='ctl';
   el.innerHTML=`<strong>執行槽</strong><label for="slG">GPU 編號</label><input id="slG" style="width:110px" placeholder="空白 = CPU" value="${esc(sl.gpus.join(' '))}">
@@ -766,9 +769,12 @@ function dwt1(x,w){const h=w[0].slice().reverse(),k=h.length,g=h.map((v,i)=>(i%2
   for(let i=0;i<n;i+=2){let s=0,t=0;for(let j=0;j<k;j++){const v=x[(i+j)%n];s+=h[j]*v;t+=g[j]*v}a.push(s);d.push(t)}return[a,d]}
 function idwt1(a,d,w){const h=w[0].slice().reverse(),k=h.length,g=h.map((v,i)=>(i%2?-1:1)*h[k-1-i]),n=a.length*2,x=new Array(n).fill(0);
   for(let i=0;i<a.length;i++)for(let j=0;j<k;j++){x[(2*i+j)%n]+=h[j]*a[i]+g[j]*d[i]}return x}
-function line(svgEl,series,cols,h){const W=svgEl.clientWidth||600;svgEl.setAttribute('viewBox',`0 0 ${W} ${h}`);svgEl.setAttribute('height',h);
-  const all=series.flat().filter(v=>v!=null),mn=Math.min(...all),mx=Math.max(...all),y=v=>h-6-(v-mn)/(mx-mn||1)*(h-12);
-  svgEl.innerHTML=series.map((s,i)=>`<polyline fill="none" stroke="${cols[i]}" stroke-width="1.6" points="${s.map((v,j)=>v==null?'':`${(j/(s.length-1||1)*(W-4)+2).toFixed(1)},${y(v).toFixed(1)}`).join(' ')}"/>`).join('')}
+function line(svgEl,series,cols,h,band){const W=svgEl.clientWidth||600;svgEl.setAttribute('viewBox',`0 0 ${W} ${h}`);svgEl.setAttribute('height',h);
+  const all=[...series.flat(),...(band?band.flat():[])].filter(v=>v!=null),mn=Math.min(...all),mx=Math.max(...all),y=v=>h-6-(v-mn)/(mx-mn||1)*(h-12);
+  const X=(j,n)=>(j/(n-1||1)*(W-4)+2).toFixed(1);let poly='';
+  if(band){const[lo,hi]=band,n=lo.length,idx=[...lo.keys()].filter(j=>lo[j]!=null);
+    poly=`<polygon fill="#ff4a1c" fill-opacity=".16" stroke="none" points="${[...idx.map(j=>`${X(j,n)},${y(hi[j]).toFixed(1)}`),...idx.reverse().map(j=>`${X(j,n)},${y(lo[j]).toFixed(1)}`)].join(' ')}"/>`}
+  svgEl.innerHTML=poly+series.map((s,i)=>`<polyline fill="none" stroke="${cols[i]}" stroke-width="1.6" points="${s.map((v,j)=>v==null?'':`${(j/(s.length-1||1)*(W-4)+2).toFixed(1)},${y(v).toFixed(1)}`).join(' ')}"/>`).join('')}
 const WS={ds:'ETTh1',col:'',start:0,cols:null};
 async function wav(){const p=$('#p-wav');
   if(!p.dataset.init){p.dataset.init=1;p.innerHTML=`<div class="ctl"><label for="ww">wavelet</label><select id="ww"><option>db2</option><option>haar</option></select>
@@ -798,11 +804,12 @@ function doneRuns(){const o=[];SCH.jobs.forEach(j=>j.runs.forEach((r,i)=>{if(r.s
 async function fc(){const p=$('#p-fc');
   if(!LIVE){if(!p.dataset.init){p.dataset.init=1;p.innerHTML=`<div class="ctl"><label for="fs">樣本</label><input id="fs" type="range" min="0" max="40" value="12"><span id="fl" class="note"></span>
      <span class="note">示範模式：模擬資料。連上後端後讀 test 結果的 pred.npy / true.npy</span></div><svg class="plot" id="fp"></svg>
-     <p class="note"><span style="color:var(--ink)">━ 真值</span>　<span style="color:#ff4a1c">━ DWT</span>　<span style="color:#2f6fdf">━ baseline</span>　左側 96 點為輸入</p>`;p.querySelector('#fs').oninput=fc}
+     <p class="note"><span style="color:var(--ink)">━ 真值</span>　<span style="color:#ff4a1c">━ DWT</span>（淡色帶 = 機率預測的 80% 區間）　<span style="color:#2f6fdf">━ baseline</span>　左側 96 點為輸入</p>`;p.querySelector('#fs').oninput=fc}
     const s=+$('#fs').value;$('#fl').textContent=`#${s}`;let r=s*97+3;const rn=()=>(r=(r*16807)%2147483647)/2147483647-.5;
     const tr=Array.from({length:192},(_,t)=>Math.sin((t+s*7)/24*2*Math.PI)+.5*Math.cos((t+s)/80*2*Math.PI)+.15*rn());
     const pd=tr.map((v,i)=>i<96?null:v+.18*Math.sin(i/9)+.08*rn()),pb=tr.map((v,i)=>i<96?null:v*.75+.3*Math.sin(i/13));
-    const fill=a=>a.map((v,i)=>v??tr[i]);line($('#fp'),[tr,fill(pb),fill(pd)],['var(--ink)','#2f6fdf','#ff4a1c'],200);return}
+    const fill=a=>a.map((v,i)=>v??tr[i]),w=pd.map((v,i)=>v==null?null:.12+.004*(i-96));
+    line($('#fp'),[tr,fill(pb),fill(pd)],['var(--ink)','#2f6fdf','#ff4a1c'],200,[pd.map((v,i)=>v==null?null:v-w[i]),pd.map((v,i)=>v==null?null:v+w[i])]);return}
   const runs=doneRuns();if(!runs.find(x=>x.k===FC.sel))FC.sel=runs[0]?.k||'';
   const me=runs.find(x=>x.k===FC.sel),same=runs.filter(x=>me&&x.k!==me.k&&x.r.pl===me.r.pl&&x.j.ds===me.j.ds);if(!same.find(x=>x.k===FC.cmp))FC.cmp='';
   const opt=(list,v,none)=>(none?`<option value="">（不比較）</option>`:'')+list.map(x=>`<option value="${x.k}" ${x.k===v?'selected':''}>${esc(x.r.mid)}</option>`).join('');
@@ -815,7 +822,8 @@ async function fc(){const p=$('#p-fc');
   p.querySelector('#fs').onchange=e=>{FC.i=+e.target.value;draw()};p.querySelector('#fch').onchange=e=>{FC.c=+e.target.value||0;draw()};
   const get=k=>{const[j,r]=k.split('|');return api(`/api/forecast?job=${j}&run=${r}&i=${FC.i}&c=${FC.c}`)};
   async function draw(){try{const a=await get(FC.sel),b=FC.cmp?await get(FC.cmp):null;const s=$('#fs');s.max=a.samples-1;s.value=a.sample;FC.i=a.sample;FC.c=a.channel;$('#fch').max=a.channels-1;$('#fch').value=a.channel;
-      $('#fl').textContent=`樣本 ${a.sample}/${a.samples-1} · 通道 ${a.channel}/${a.channels-1}`;line($('#fp'),[a.true,...(b?[b.pred]:[]),a.pred],['var(--ink)',...(b?['#2f6fdf']:[]),'#ff4a1c'],200)}
+      $('#fl').textContent=`樣本 ${a.sample}/${a.samples-1} · 通道 ${a.channel}/${a.channels-1}`;line($('#fp'),[a.true,...(b?[b.pred]:[]),a.pred],['var(--ink)',...(b?['#2f6fdf']:[]),'#ff4a1c'],200,a.lo?[a.lo,a.hi]:null);
+      if(a.lo)$('#fl').textContent+=` · 淡色帶：${Math.round(a.interval?.[0]*100||10)}%–${Math.round(a.interval?.[1]*100||90)}% 分位數`}
     catch(e){$('#fl').textContent=e.message}}
   draw()}
 
@@ -871,7 +879,7 @@ const TOUR=[
   {sel:'#pop',title:'自動找修正',body:'這裡列出的轉換工具都先試算過，插入後整張圖的形狀都合法。',todo:'點一個「插入 …」',done:()=>!$('.fixb')&&!pop.classList.contains('on')},
   {sel:'#pal',title:'元件庫',body:'資料、前處理（DWT、CNN、Norm）、backbone、重建與工具。拖到畫布上，或點一下就會加進圖裡；從節點右側的圓點拉線到另一個節點左側的圓點就能連線。',todo:'拖曳或點一下任一個元件',start:t=>{t.n0=nodeCount()},done:t=>nodeCount()>t.n0},
   {sel:'#cv',title:'選取節點',body:'點節點可以選取並看它的設定；拖曳可以移動，滾輪或雙指可以縮放畫布。',todo:'點一下畫布上的任一個節點',start:t=>{t.hit=false;t.h=e=>{if(e.target.closest('.node'))t.hit=true};world.addEventListener('pointerdown',t.h,true)},done:t=>t.hit,end:t=>world.removeEventListener('pointerdown',t.h,true)},
-  {sel:()=>vis($('#insp'))?$('#insp'):$('#inspBtn'),title:'屬性面板',body:'選取的節點的參數在這裡改：backbone、通道數、小波、d_model 等。每次修改都會重新檢查形狀。手機上按「屬性」打開。'},
+  {sel:()=>vis($('#insp'))?$('#insp'):$('#inspBtn'),title:'屬性面板',body:'選取的節點的參數在這裡改：backbone、通道數、小波、d_model 等，每次修改都會重新檢查形狀。「訓練 / 評估」節點的「預測型式」可以改成機率預測（分位數、高斯、Student-t），會多報 CRPS 和區間覆蓋率。手機上按「屬性」打開。'},
   {sel:()=>world.querySelector(`.node[data-id="${S.nodes.find(n=>n.type==='dataset')?.id}"]`),title:'用自己的資料',body:'資料集節點選內建資料集，或在屬性面板下方上傳自己的 CSV（第一欄 date，其他欄數值；連上後端才能用）。頻率、週期和預測長度會自動判斷，之後就和內建資料一樣排程。',todo:'點一下「資料集」節點',done:()=>byId(S.sel)?.type==='dataset'},
   {sel:'#dock',title:'產生的指令',body:'這張圖對應的 run.py 指令。和標準的 DWT/CNN 包裝相同的圖會用固定模型名稱，其他圖用 Graph 模型；連上後端時由伺服器再驗證一次。',start:()=>tab('cmd')},
   {sel:'#expBtn',title:'匯出與匯入',body:'「匯出」把整張圖、訓練設定和產生的指令存成一個 JSON，可以分享或留存；「匯入」載回來。沒有 GUI 時用 python scripts/run_experiment.py <檔案> 照檔案跑。'},

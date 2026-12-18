@@ -317,3 +317,25 @@ def test_traits_tab(browser, backend):
     page.wait_for_selector('#p-trait.on tbody tr')
     page.wait_for_function("!document.querySelector('#p-trait').textContent.includes('…')", timeout=60000)
     assert errors == [] and errors2 == []
+
+
+def test_probabilistic_forecast(browser, backend):
+    page, errors = open_page(browser, backend, viewport={'width': 1400, 'height': 900})
+    page.select_option('#preset', 'base')
+    page.click('.node:has-text("訓練 / 評估")')
+    page.select_option('#f-prob', 'quantile')
+    page.fill('#f-seeds', '7')
+    page.press('#f-seeds', 'Tab')
+    page.click('#t-cmd')
+    page.wait_for_function("document.querySelector('#pvnote')?.textContent.includes('_cfg-pq')")
+    assert '--model Prob --prob_model DLinear --prob_head quantile' in page.text_content('#cmd')
+    page.click('#run')  # switches to the scheduler tab
+    page.wait_for_function("document.querySelector('#t-sched').getAttribute('aria-selected') === 'true'")
+    page.click('.job:has-text("ETTh1") >> nth=-1')
+    page.wait_for_function("[...document.querySelectorAll('table.rt th')].some(t => t.textContent === 'CRPS')")
+    page.wait_for_function("[...document.querySelectorAll('table.rt tbody tr')].some(r => r.cells[6]?.textContent)", timeout=30000)
+    assert errors == []
+    demo, errors2 = open_page(browser, 'file://' + PAGE, viewport={'width': 1400, 'height': 900})
+    demo.click('#t-fc')
+    assert demo.eval_on_selector('#fp polygon', 'p => p.getAttribute("points").length') > 100
+    assert errors2 == []

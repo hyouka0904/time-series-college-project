@@ -22,6 +22,9 @@ DEFAULTS = dict(d_model=512, e_layers=2, wavelet='db2', cnn_kernel=4, cnn_freeze
 EPOCH_RE = re.compile(r'Epoch: (\d+), Steps: \d+ \| Train Loss: ([-\d.eE]+) Vali Loss: ([-\d.eE]+) Test Loss: ([-\d.eE]+)')
 ITER_RE = re.compile(r'iters: (\d+), epoch: (\d+)')
 METRIC_RE = re.compile(r'mse:([-\d.eE]+), mae:([-\d.eE]+)')
+PROB_RE = re.compile(r'crps:([-\d.eE]+), cov(\d+):([-\d.eE]+)')   # models/Prob.py runs
+PROB_HEADS = {'quantile': 'q', 'gaussian': 'g', 'student_t': 't'}  # --prob_head -> tag letter
+POINT = '點預測'
 SETTING_RE = re.compile(r'>>>>>>>testing : (\S+?)<{3,}')
 
 
@@ -116,6 +119,9 @@ def _common(ds, tr):
         raise ConfigError('至少要一個 seed')
     if ds.get('features', 'M') not in ('M', 'MS'):
         raise ConfigError('features 只能是 M 或 MS')
+    prob = tr.get('prob', POINT) or POINT
+    if prob != POINT and prob not in PROB_HEADS:
+        raise ConfigError(f'不認得的預測型式：{prob!r}')
     n = dict(
         ds=ds['data'], features=ds.get('features', 'M'),
         seq_len=_num(ds.get('seq_len'), 'seq_len', int, 4, 10000),
@@ -125,6 +131,7 @@ def _common(ds, tr):
         lr=_num(tr.get('lr', 1e-4), 'learning rate', float, 1e-8, 1.0),
         patience=_num(tr.get('patience', 3), 'patience', int, 1, 1000),
         seeds=[_num(s, 'seed', int, 0, 2**31 - 1) for s in seeds],
+        prob=None if prob == POINT else prob,
     )
     rows = dataset_table.spec(n['ds'])['rows']
     if rows:  # uploaded data: TSLib's 70/10/20 split must leave a window in every split
@@ -184,6 +191,8 @@ def tag(n):
         parts.append(f'el{n["e_layers"]}')
     if n['features'] != 'M':
         parts.append(n['features'].lower())
+    if n.get('prob'):
+        parts.append('p' + PROB_HEADS[n['prob']])
     return '-'.join(parts)
 
 
@@ -213,6 +222,9 @@ def build_runs(n, no_gpu=False, graph_dir=None):
             else:
                 extra = VARIANTS[n['variant']]
                 argv += ['--model', n['backbone']] if extra is None else extra + ['--backbone_model', n['backbone']]
+            if n.get('prob'):  # the same model inside models/Prob.py's distribution head
+                i = argv.index('--model') + 1
+                argv[i:i + 1] = ['Prob', '--prob_model', argv[i], '--prob_head', n['prob']]
             if n['wavelet'] != 'db2':
                 argv += ['--wavelet', n['wavelet']]
             if n['variant'].startswith('cnn'):
@@ -287,9 +299,19 @@ def forecast(setting, sample, channel, root=ROOT):
     true = np.load(os.path.join(d, 'true.npy'), mmap_mode='r')
     sample = max(0, min(int(sample), pred.shape[0] - 1))
     channel = max(0, min(int(channel), pred.shape[2] - 1))
-    return {'pred': [round(float(v), 5) for v in pred[sample, :, channel]],
-            'true': [round(float(v), 5) for v in true[sample, :, channel]],
-            'samples': int(pred.shape[0]), 'channels': int(pred.shape[2]), 'sample': sample, 'channel': channel}
+    out = {'pred': [round(float(v), 5) for v in pred[sample, :, channel]],
+           'true': [round(float(v), 5) for v in true[sample, :, channel]],
+           'samples': int(pred.shape[0]), 'channels': int(pred.shape[2]), 'sample': sample, 'channel': channel}
+    if os.path.exists(os.path.join(d, 'q_lo.npy')):  # probabilistic run: central interval
+        lo = np.load(os.path.join(d, 'q_lo.npy'), mmap_mode='r')
+        hi = np.load(os.path.join(d, 'q_hi.npy'), mmap_mode='r')
+        out['lo'] = [round(float(v), 5) for v in lo[sample, :, channel]]
+        out['hi'] = [round(float(v), 5) for v in hi[sample, :, channel]]
+        pm = os.path.join(d, 'prob_metrics.npy')
+        if os.path.exists(pm):
+            m = np.load(pm)
+            out['interval'] = [float(m[3]), float(m[4])]
+    return out
 
 
 def traits(name, cache_dir):

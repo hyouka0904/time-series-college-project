@@ -159,6 +159,29 @@ python scripts/dwt_vs_cnn/collect_results.py
 
 基準的 model_id 是 `<資料集>_<seq>_<pred>_<Naive|SNaive|Mean>_base_s0`，和其他 run 寫在同一個結果檔。`collect_results.py` 把每個 run 的 MSE/MAE 除以同資料集、同預測長度的 SNaive（`rel_mse`、`rel_mae`，小於 1 才算贏過基準），再取幾何平均（GIFT-Eval、M4 OWA 的做法）。週期：一天以下的取樣用一天的步數，日資料用 7、週資料用 52、月資料用 12；週期比 seq_len 長時（Weather 144 > 96、ILI 52 > 36）SNaive 退回 Naive。
 
+### 機率預測
+
+`models/Prob.py` 在任何點預測模型外面包一個分布頭：原模型給出點預測 μ，分布頭讀取 instance-normalized 的輸入窗和 μ，輸出分布的其餘部分。
+
+| `--prob_head` | 輸出 | 訓練損失 |
+|---|---|---|
+| `quantile`（預設） | 分位數（預設 0.05…0.95，`--quantiles` 可改，一定含 0.5）；μ 是中位數，其他分位數用累加的正偏移產生，不會交叉 | pinball loss |
+| `gaussian` | N(μ, σ) | β-NLL（β = 0.5，比一般 NLL 穩定） |
+| `student_t` | Student-t(ν > 2, μ, σ)，尾巴較厚 | NLL |
+
+```bash
+python -u run.py ... --model Prob --prob_model DLinear --prob_head quantile           # 任何模型都可以包
+python -u run.py ... --model Prob --prob_model DWT --backbone_model DLinear --prob_head gaussian
+python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --prob_head quantile             # model_id 加 _cfg-pq（pg、pt）
+```
+
+測試時照常報 MSE/MAE（用中位數或平均），另外在結果檔同一行加上 `crps`、`cov80`、`width80`：
+- `crps`：用分位數格點近似的 CRPS（2 × 各分位數 pinball loss 的平均）。點預測的 CRPS 就是 MAE，所以 CRPS < MAE 代表分布有幫助。
+- `cov80`：真值落在 10%–90% 區間的比例，越接近 0.8 越好。
+- `width80`：該區間的平均寬度。
+
+區間存成 `results/<setting>/q_lo.npy`、`q_hi.npy`，GUI 的預測檢視會畫成淡色帶。`collect_results.py` 另外產生一張機率預測的表。這是「在點預測模型上加分布頭」的做法（類似 ProbTS 的點模型基準），不是 DeepAR、TimeGrad、CSDI 這類原生機率架構。
+
 要跑的任務清單見 `HANDOFF.md`。
 
 ### GUI：節點編輯器與實驗排程器
@@ -173,6 +196,7 @@ python gui/server.py --fake      # 不跑訓練，用模擬的 run 試介面
 - **自己的資料**：點資料集節點，在屬性面板下方上傳 CSV（第一欄 `date` 且時間遞增，其他欄都是數值、沒有空值；最後一欄當目標）。檔案存到 `dataset/user/<名稱>.csv`，`dataset/user/index.json` 記下欄數、頻率、週期、預設 seq_len 與放得下的預測長度。執行時當成 TSLib 的 `custom` 資料（切 70/10/20），指令多帶 `--target`、`--freq`。
 - **匯出／匯入**：「匯出」把整張圖、GUI 推導出的設定（`cfg`）、資料集資訊（上傳的資料附 SHA-256）和後端產生的全部指令存成 `<名稱>.tsgui.json`；「匯入」載回畫布（不認得的節點或參數會拒絕或略過）。沒有 GUI 時用 `python scripts/run_experiment.py <檔案> [--dry_run]` 照檔案跑，指令和 model_id 跟排程器一樣，已完成的 run 會略過。
 - **資料特性**：「資料特性」分頁（或資料集節點的按鈕）列出每個資料集的趨勢強度、季節強度、平穩比例（ADF）、訓練到測試的水準漂移與尺度比、高頻占比、可預測性、通道相關，參考 TFB 的特性分析。第一次算完存在 `gui_state/traits/`。有 `results_dwt_vs_cnn/traits.csv` 時，`collect_results.py` 會算各特性和「dwt 對 norm」「norm 對 base」增益的 Spearman 相關（資料集少，只當線索）。
+- **機率預測**：「訓練 / 評估」節點的「預測型式」選 quantile、gaussian 或 student_t，排程器會多顯示 CRPS 和 80% 區間的覆蓋率，預測檢視畫出區間帶。
 - **基準**：「結果比較」選「相對 SNaive 基準」，看每個模型比季節性 naive 好多少；「計算基準」會排一個 `scripts/baselines.py` 工作，幾秒就跑完。
 
 跟固定包裝器（base、norm、dwt、dwt_nonorm、cnn、cnn_rand）結構相同的圖照原本的 `--model DWT/CNN` 跑，model_id 也跟 `run_matrix.py` 一樣。其他的圖（各頻段不同 backbone、形狀工具、串接多個 DWT/CNN、backbone 指定輸出長度等）用通用的 `models/Graph.py` 跑：伺服器把圖存成 `gui_state/graphs/<雜湊>.json`，指令是 `--model Graph --graph_spec <檔案>`，model_id 是 `<資料集>_<seq>_<pred>_<backbone 或 Mixed>_graph_s<seed>_cfg-g<雜湊前 8 碼>`。形狀規則在 `layers/graph_spec.py`（網頁裡有同樣的一份），每個預測長度都會檢查。

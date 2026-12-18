@@ -4,7 +4,7 @@
 
 照順序做。每完成一項就把狀態改成 ✅ 並附一行結果；失敗寫 ❌ 加錯誤摘要，不要靜默跳過。所有指令在 repo 根目錄執行。
 
-## 現況（2026-12-16）
+## 現況（2026-12-18）
 
 - 工作分支 `claude`（從 `main` 579051b 開出，Claude 的工作都在這裡，`main` 由使用者合併）。`main` = 專題分支 `dwt_versus_cnn_preprocessing` + 上游 thuml/Time-Series-Library main + 以下專題程式碼 + codex 的模型審查與論文重跑（579051b）。舊的 `claude/happy-pasteur-wxss9e` 已併入 `main` 並刪除。
 - 本機：GTX 1660 Ti 6 GiB。
@@ -78,7 +78,7 @@
 | F3 | 實驗設定匯出／匯入（參考 BasicTS 的設定檔） | 標題列「匯出」「匯入」，格式 `tsgui-experiment` v1；`scripts/run_experiment.py` 不開 GUI 照檔案跑；導覽新增「匯出與匯入」 | ✅ 瀏覽器測試：匯出 → 換範本 → 匯入還原、壞檔被拒、run_experiment 的 model_id 與後端預覽一致 |
 | F4 | 多 GPU／平行排程（參考 BasicTS） | GUI 排程器「執行槽」（`--gpus`、`--per_gpu`、`POST /api/slots`），每個 run 用 `CUDA_VISIBLE_DEVICES` 綁卡；`run_matrix.py --gpus --per_gpu` | ✅ 測試：4 個槽同時跑、各自拿到 0/0/1/1、縮減槽不中止 run、設定會保存；本機只有一張卡，多卡實機未測 |
 | F5 | 資料特性面板（參考 TFB） | `scripts/data_traits.py`；GUI「資料特性」分頁與 `/api/traits`；`collect_results.py` 特性與增益的 Spearman | ✅ ADF p 值對得上臨界值（−2.86 → 0.050）。P0 seed 2021 線索（n=5，不是結論）：dwt 對 norm 的增益和水準漂移 ρ=1.0、通道相關 ρ=0.9 |
-| F6 | 機率預測（參考 ProbTS） | | ⬜ |
+| F6 | 機率預測（參考 ProbTS） | `models/Prob.py` 分布頭（分位數／高斯／Student-t）包任何模型；訓練迴圈用 `prob_loss`，測試報 CRPS、80% 覆蓋率與寬度；GUI「預測型式」、預測檢視區間帶；`run_matrix.py --prob_head`；`collect_results.py` 機率表 | ✅ CPU 實跑 ETTh1 DLinear pred 96（lr 0.005、4 epoch）：quantile CRPS 0.309／覆蓋 0.76，gaussian 0.306／0.85，student_t 0.315／0.83（MAE 約 0.40）。高斯一開始用一般 NLL 會發散，改 β-NLL 加絕對 σ 下限後穩定。GPU 上的正式跑分還沒排 |
 
 ## 待決事項（需要使用者決定）
 

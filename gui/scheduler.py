@@ -14,7 +14,7 @@ import threading
 import time
 import uuid
 
-from runs import (EPOCH_RE, ITER_RE, METRIC_RE, ROOT, SETTING_RE, baseline_runs, build_runs, finished, lookup, normalize,
+from runs import (EPOCH_RE, ITER_RE, METRIC_RE, PROB_RE, ROOT, SETTING_RE, baseline_runs, build_runs, finished, lookup, normalize,
                   write_spec)
 
 POSIX = os.name == 'posix'
@@ -122,7 +122,7 @@ class Scheduler:
         runs = build_runs(n, self.no_gpu, self.graph_dir)
         done = finished(self.root)
         for r in runs:
-            r.update(st='wait', ep=0, it=0, tl=[], vl=[], mse=None, mae=None, setting=None, err='')
+            r.update(st='wait', ep=0, it=0, tl=[], vl=[], mse=None, mae=None, setting=None, err='', crps=None, cov=None)
             hit = lookup(r['mid'], done)
             if hit:
                 r.update(st='done', setting=hit[0], mse=round(hit[1][0], 4), mae=round(hit[1][1], 4))
@@ -139,7 +139,7 @@ class Scheduler:
         """A job that scores Naive / SNaive / Mean (scripts/baselines.py) on each dataset; no training."""
         runs = baseline_runs(names, self.no_gpu)
         for r in runs:
-            r.update(st='wait', ep=0, it=0, tl=[], vl=[], mse=None, mae=None, setting=None, err='')
+            r.update(st='wait', ep=0, it=0, tl=[], vl=[], mse=None, mae=None, setting=None, err='', crps=None, cov=None)
         job = {'id': uuid.uuid4().hex[:8], 'name': '基準：' + '、'.join(names)[:70], 'g': '', 'ds': names[0], 'seq': 0,
                'bb': 'Naive/SNaive/Mean', 'variant': 'baseline', 'epochs': 1, 'paused': False, 'runs': runs,
                'added': time.time()}
@@ -224,7 +224,7 @@ class Scheduler:
     def _launch(self, job, run, slot=0, device=None):
         if self.fake:
             cmd = [sys.executable, '-u', FAKE_RUN, '--model_id', run['mid'], '--epochs', str(job['epochs']),
-                   '--delay', str(self.fake_delay)]
+                   '--delay', str(self.fake_delay)] + (['--prob'] if '--prob_head' in run['argv'] else [])
         else:
             cmd = [sys.executable] + run['argv']
         self._reset(run)
@@ -289,10 +289,14 @@ class Scheduler:
         m = METRIC_RE.search(line)
         if m:
             run['mse'], run['mae'] = round(float(m[1]), 4), round(float(m[2]), 4)
+            p = PROB_RE.search(line)
+            if p:
+                run['crps'], run['cov'] = round(float(p[1]), 4), {'nominal': int(p[2]), 'value': round(float(p[3]), 3)}
 
     @staticmethod
     def _reset(run):
-        run.update(st='wait', ep=0, it=0, tl=[], vl=[], mse=None, mae=None, setting=None, err='', token=None, slot=None)
+        run.update(st='wait', ep=0, it=0, tl=[], vl=[], mse=None, mae=None, setting=None, err='', token=None, slot=None,
+                   crps=None, cov=None)
 
     @staticmethod
     def _signal(proc, sig):
