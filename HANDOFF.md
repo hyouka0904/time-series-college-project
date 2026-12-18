@@ -80,6 +80,22 @@
 | F5 | 資料特性面板（參考 TFB） | `scripts/data_traits.py`；GUI「資料特性」分頁與 `/api/traits`；`collect_results.py` 特性與增益的 Spearman | ✅ ADF p 值對得上臨界值（−2.86 → 0.050）。P0 seed 2021 線索（n=5，不是結論）：dwt 對 norm 的增益和水準漂移 ρ=1.0、通道相關 ρ=0.9 |
 | F6 | 機率預測（參考 ProbTS） | `models/Prob.py` 分布頭（分位數／高斯／Student-t）包任何模型；訓練迴圈用 `prob_loss`，測試報 CRPS、80% 覆蓋率與寬度；GUI「預測型式」、預測檢視區間帶；`run_matrix.py --prob_head`；`collect_results.py` 機率表 | ✅ CPU 實跑 ETTh1 DLinear pred 96（lr 0.005、4 epoch）：quantile CRPS 0.309／覆蓋 0.76，gaussian 0.306／0.85，student_t 0.315／0.83（MAE 約 0.40）。高斯一開始用一般 NLL 會發散，改 β-NLL 加絕對 σ 下限後穩定。GPU 上的正式跑分還沒排 |
 
+**功能改進之後的除錯（2026-12-18，使用者要求「找 bug 修到找不到為止」）**：4f13dd0、28a5ea9、f0ccb5e、90661b1、12e1af2、229ac58 和最後一個 commit。影響結果解讀的有三個：
+- 結果比較原本每邊各自平均自己的預測長度，只跑了 96 的模型會被拿去和 SNaive 96–720 的平均比，看起來好很多。現在只比配對到的 run（`/api/compare`）。
+- `collect_results.py` 把只差 seq_len 的 run 當重複刪掉，現在 KEY 含 seq_len。
+- `run_matrix.py` 把 `_cfg-pq` 之類有標籤的 run 當成無標籤的已完成，跑過 `--prob_head` 後再跑點預測會整批跳過。
+
+其餘：
+- 上傳：鎖、BOM、`--target=` 一個 token、絕對路徑。
+- API：非物件 JSON、型別錯誤回 400，其他錯誤回 500。
+- 排程器：起不來的 run 標失敗；同一 model_id 不會同時跑兩份；`exp_basic` 不再覆寫排程器設的 `CUDA_VISIBLE_DEVICES`。
+- 記憶體：baselines 分塊；Student-t 抽樣分通道；測試指標在裝置上算。
+- Prob：轉交內層 `aux_loss`，拒絕 `--use_multi_gpu`。
+- 匯入：參數型別強制轉換，防止 HTML 注入。
+- traits 快取的暫存檔名改成唯一。
+
+測試：`PW_CHROMIUM=/usr/bin/google-chrome python -m pytest -q tests` 結果 231 passed、1 skipped。CPU 實跑 quantile、student_t `--inverse`、gaussian MS 三種組合，CRPS 都低於 MAE；GPU 實跑 student_t 正常。
+
 ## 待決事項（需要使用者決定）
 
 - （已決定，2026-12-16）batch/patience：沿用實際值 32/3，改報告文字。
