@@ -18,6 +18,9 @@ from layers import graph_spec  # noqa: E402  (pure Python)
 RESULT_FILE = 'result_long_term_forecast.txt'
 WAVELETS = ('db2', 'haar', 'db4', 'sym4')
 DEFAULTS = dict(d_model=512, e_layers=2, wavelet='db2', cnn_kernel=4, cnn_freeze=False)
+# training settings of the experiment matrix (scripts/dwt_vs_cnn/run_matrix.py); other values get a tag, or a quick
+# 1-epoch GUI test would share its model_id with the real run (and be counted as it, or block it)
+TRAIN_DEFAULTS = dict(epochs=10, batch_size=32, lr=1e-4, patience=3)
 
 EPOCH_RE = re.compile(r'Epoch: (\d+), Steps: \d+ \| Train Loss: ([-\d.eE]+) Vali Loss: ([-\d.eE]+) Test Loss: ([-\d.eE]+)')
 ITER_RE = re.compile(r'iters: (\d+), epoch: (\d+)')
@@ -191,6 +194,14 @@ def tag(n):
         parts.append(f'el{n["e_layers"]}')
     if n['features'] != 'M':
         parts.append(n['features'].lower())
+    if n['epochs'] != TRAIN_DEFAULTS['epochs']:
+        parts.append(f'ep{n["epochs"]}')
+    if n['batch_size'] != TRAIN_DEFAULTS['batch_size']:
+        parts.append(f'bs{n["batch_size"]}')
+    if n['lr'] != TRAIN_DEFAULTS['lr']:
+        parts.append('lr' + f'{n["lr"]:.10f}'.rstrip('0'))  # no exponent: '-' separates tags
+    if n['patience'] != TRAIN_DEFAULTS['patience']:
+        parts.append(f'pat{n["patience"]}')
     if n.get('prob'):
         parts.append('p' + PROB_HEADS[n['prob']])
     return '-'.join(parts)

@@ -22,7 +22,7 @@ import server  # noqa: E402
 from scheduler import Scheduler  # noqa: E402
 
 CFG = {'ds': {'data': 'ETTh1', 'seq_len': 96, 'pred': [96, 192], 'features': 'M'},
-       'tr': {'epochs': 2, 'bs': 32, 'lr': 0.0001, 'patience': 3, 'seeds': '2021 2022'},
+       'tr': {'epochs': 10, 'bs': 32, 'lr': 0.0001, 'patience': 3, 'seeds': '2021 2022'},
        'variant': 'dwt', 'models': ['DLinear'], 'bb': {'d_model': 512, 'e_layers': 2, 'out': 'auto'},
        'dwt': {'wavelet': 'db2', 'level': 1}, 'tools': 0}
 
@@ -116,6 +116,18 @@ class ConfigTest(unittest.TestCase):
             self.assertEqual(runs.lookup('ETTh1_96_96_DLinear_dwt_s2021_cfg-haar', done)[1], (.9, .3))
             self.assertIsNone(runs.lookup('ETTh1_96_96_DLinear_dwt_s2022', done))
             self.assertEqual(runs.summary(d), {'ETTh1': {'DLinear': {'dwt': .4, 'base': .5}}})
+
+    def test_training_settings_are_tagged(self):
+        base = runs.build_runs(runs.normalize(cfg(tr__seeds='1', ds__pred=[96])))[0]['mid']
+        self.assertNotIn('_cfg-', base)  # the matrix defaults keep the plain id
+        quick = runs.build_runs(runs.normalize(cfg(tr__seeds='1', ds__pred=[96], tr__epochs=1, tr__bs=16,
+                                                   tr__lr=0.0005, tr__patience=5)))[0]['mid']
+        self.assertTrue(quick.startswith(base + '_cfg-'))
+        self.assertTrue(quick.endswith('ep1-bs16-lr0.0005-pat5'), quick)
+        sys.path.insert(0, os.path.join(ROOT, 'scripts', 'dwt_vs_cnn'))
+        import collect_results
+        m = collect_results.ID_RE.match(f'long_term_forecast_{quick}_DLinear_ETTh1_x')
+        self.assertEqual(collect_results.ident(m)['variant'], 'dwt+ep1-bs16-lr0.0005-pat5')
 
     def test_run_experiment_refuses_non_exports(self):
         sys.path.insert(0, os.path.join(ROOT, 'scripts'))
