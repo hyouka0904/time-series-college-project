@@ -99,6 +99,31 @@ def parse(path):
     return df.drop_duplicates(['dataset', 'pred_len', 'backbone', 'variant', 'seed'], keep='last')
 
 
+def trait_lines(path, avg):
+    """Spearman correlation of each dataset characteristic (scripts/data_traits.py) with the dataset's mean gain
+    of dwt over norm and of norm over base. Few datasets: read it as a hint, not a test."""
+    if not os.path.exists(path):
+        return []
+    tr = pd.read_csv(path).set_index('dataset')
+    g = avg.pivot_table(index=['dataset', 'backbone'], columns='variant', values='mse')
+    gains = {}
+    if {'dwt', 'norm'} <= set(g.columns):
+        gains['dwt over norm'] = (1 - g['dwt'] / g['norm']).groupby('dataset').mean()
+    if {'norm', 'base'} <= set(g.columns):
+        gains['norm over base'] = (1 - g['norm'] / g['base']).groupby('dataset').mean()
+    rows = []
+    for name, gain in gains.items():
+        for col in ('trend', 'season', 'stationary', 'shift', 'scale', 'hf_share', 'forecast', 'corr'):
+            t = pd.concat([tr[col], gain.rename('gain')], axis=1).dropna()
+            if len(t) >= 4 and t[col].nunique() > 1:
+                rho, pv = spearmanr(t[col], t['gain'])
+                rows.append({'gain': name, 'trait': col, 'rho': rho, 'p': pv, 'n': len(t)})
+    if not rows:
+        return []
+    return ['## Gain vs dataset characteristics (Spearman over datasets)', '',
+            pd.DataFrame(rows).to_markdown(index=False, floatfmt='.3f'), '']
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--result_file', default='result_long_term_forecast.txt')
@@ -164,6 +189,7 @@ def main():
             rho, pv = spearmanr(t['detail_energy_share'], t['dwt_gain_over_norm'])
             lines += ['## Gain vs high-frequency share', '', t.to_markdown(floatfmt='.3f'), '',
                       f'Spearman rho={rho:.2f}, p={pv:.3g} (n={len(t)} datasets)', '']
+    lines += trait_lines(os.path.join(a.out, 'traits.csv'), avg)
     with open(os.path.join(a.out, 'summary.md'), 'w', encoding='utf-8') as f:
         f.write('\n'.join(lines) + '\n')
     print('\n'.join(lines))
