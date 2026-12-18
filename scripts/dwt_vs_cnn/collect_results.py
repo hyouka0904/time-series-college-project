@@ -28,18 +28,19 @@ PROB_RE = re.compile(r'crps:(?P<crps>[-\d.eE]+), cov(?P<nominal>\d+):(?P<cov>[-\
 COST_RE = re.compile(r'params:(?P<params>\d+) epoch_s:(?P<epoch_s>[\d.]+) epochs:(?P<epochs>\d+) '
                      r'peak_mem_mb:(?P<peak_mem_mb>[\d.]+)')
 
-KEY = ['dataset', 'pred_len', 'backbone', 'variant', 'seed']
+KEY = ['dataset', 'seq_len', 'pred_len', 'backbone', 'variant', 'seed']  # seq_len too: the GUI can change it
 BASELINES = ('Naive', 'SNaive', 'Mean')
 REFERENCE = 'SNaive'
 
 
 def add_relative(df, ref=REFERENCE):
-    """rel_mse / rel_mae against baseline `ref` on the same dataset and pred_len (NaN where it is missing)."""
-    base = df[(df['backbone'] == ref) & (df['variant'] == 'base')].groupby(['dataset', 'pred_len'])[['mse', 'mae']].mean()
+    """rel_mse / rel_mae against baseline `ref` on the same dataset, seq_len and pred_len (NaN where it is missing)."""
+    on = ['dataset', 'seq_len', 'pred_len']
+    base = df[(df['backbone'] == ref) & (df['variant'] == 'base')].groupby(on)[['mse', 'mae']].mean()
     if base.empty:
         return df
     base = base.rename(columns={'mse': 'ref_mse', 'mae': 'ref_mae'}).reset_index()
-    out = df.merge(base, on=['dataset', 'pred_len'], how='left')
+    out = df.merge(base, on=on, how='left')
     out['rel_mse'] = out['mse'] / out['ref_mse']
     out['rel_mae'] = out['mae'] / out['ref_mae']
     return out.drop(columns=['ref_mse', 'ref_mae'])
@@ -75,7 +76,7 @@ def parse_cost(path):
         return df
     for col in ('seq_len', 'pred_len', 'seed'):
         df[col] = df[col].astype(int)
-    return df.drop_duplicates(KEY, keep='last').drop(columns='seq_len')
+    return df.drop_duplicates(KEY, keep='last')
 
 
 def parse(path):
@@ -102,7 +103,7 @@ def parse(path):
     for c in ('seq_len', 'pred_len', 'seed'):
         df[c] = df[c].astype(int)
     # a re-run of the same id replaces the earlier result
-    return df.drop_duplicates(['dataset', 'pred_len', 'backbone', 'variant', 'seed'], keep='last')
+    return df.drop_duplicates(KEY, keep='last')
 
 
 def trait_lines(path, avg):
@@ -161,7 +162,7 @@ def main():
         lines += [f'## {ds}', '', t.to_markdown(floatfmt='.3f'), '']
 
     # paired wins per (dataset, backbone, pred_len, seed) against base and against norm
-    piv = df.pivot_table(index=['dataset', 'backbone', 'pred_len', 'seed'], columns='variant', values='mse')
+    piv = df.pivot_table(index=['dataset', 'backbone', 'seq_len', 'pred_len', 'seed'], columns='variant', values='mse')
     lines += ['## Wins (lower MSE, paired runs; Wilcoxon signed-rank, two-sided)', '']
     for ref in ('base', 'norm'):
         for v in [c for c in piv.columns if c not in ('base', ref)]:

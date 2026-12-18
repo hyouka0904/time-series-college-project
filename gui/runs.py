@@ -290,6 +290,40 @@ def summary(root=ROOT):
     return {ds: {bb: {v: round(sum(x) / len(x), 4) for v, x in vs.items()} for bb, vs in bbs.items()} for ds, bbs in acc.items()}
 
 
+RECORD_RE = re.compile(r'^long_term_forecast_([A-Za-z0-9]+)_(\d+)_(\d+)_([A-Za-z]+)_'
+                       r'(dwt_nonorm|cnn_rand|plain|base|norm|dwt|cnn)_s(\d+)_(?!cfg-)')
+BASELINE_BBS = ('Naive', 'SNaive', 'Mean')
+
+
+def compare(a, b, root=ROOT):
+    """Mean test MSE of variant `a` and of reference `b` per dataset / backbone, over matched runs only.
+
+    b is a variant (pairs share dataset, seq_len, pred_len, backbone and seed) or 'SNaive' (pairs share dataset,
+    seq_len and pred_len with the SNaive baseline). Returns {dataset: {backbone: [mean_b, mean_a, pairs]}};
+    Naive / Mean appear as backbones against SNaive. Averaging each side over different horizons would make a
+    model that only ran the short horizons look better than it is.
+    """
+    recs = []
+    for setting, (mse, _) in finished(root).items():
+        m = RECORD_RE.match(setting)
+        if m:
+            recs.append((m[1], int(m[2]), int(m[3]), m[4], m[5], int(m[6]), mse))
+    acc = {}
+    if b == 'SNaive':
+        ref = {(ds, sl, pl): mse for ds, sl, pl, bb, v, _, mse in recs if bb == 'SNaive' and v == 'base'}
+        for ds, sl, pl, bb, v, seed, mse in recs:
+            want = 'base' if bb in BASELINE_BBS else a
+            if bb != 'SNaive' and v == want and (ds, sl, pl) in ref:
+                acc.setdefault(ds, {}).setdefault(bb, []).append((ref[(ds, sl, pl)], mse))
+    else:
+        idx = {(ds, sl, pl, bb, seed, v): mse for ds, sl, pl, bb, v, seed, mse in recs if bb not in BASELINE_BBS}
+        for (ds, sl, pl, bb, seed, v), mse in idx.items():
+            if v == a and (ds, sl, pl, bb, seed, b) in idx:
+                acc.setdefault(ds, {}).setdefault(bb, []).append((idx[(ds, sl, pl, bb, seed, b)], mse))
+    return {ds: {bb: [round(sum(p[0] for p in ps) / len(ps), 4), round(sum(p[1] for p in ps) / len(ps), 4), len(ps)]
+                 for bb, ps in bbs.items()} for ds, bbs in acc.items()}
+
+
 def forecast(setting, sample, channel, root=ROOT):
     """pred / true of one test window from results/<setting>/."""
     import numpy as np

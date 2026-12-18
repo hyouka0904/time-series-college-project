@@ -233,6 +233,7 @@ def test_results_relative_to_seasonal_naive(browser, backend):
     page.click('#t-res')
     page.wait_for_selector('#rm')
     page.select_option('#rm', 'rel')
+    page.wait_for_function("[...document.querySelectorAll('#p-res table.hm td')].some(t => t.textContent.includes('%'))")
     cells = page.eval_on_selector_all('#p-res table.hm td', 'els => els.map(e => e.textContent)')
     assert '-20.0%' in cells and '100.0%' in cells  # DLinear dwt 0.4 vs 0.5; Naive 1.0 vs 0.5
     assert '還沒有' in page.text_content('#rbase')  # other datasets lack baselines

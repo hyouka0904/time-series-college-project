@@ -718,19 +718,21 @@ function heat(rows,cols,get,la,lb){const cell=(b,d)=>{if(b==null||d==null)return
 async function res(force){const p=$('#p-res');
   if(!LIVE){p.innerHTML=`<div class="flex">${heat(Object.keys(R),RB,(k,b)=>R[k][RB.indexOf(b)],'DWT','baseline')}
     <div style="max-width:380px"><p><strong>綠色 = DWT 比 baseline 好。</strong>示範模式：這是 114 上專題報告表 3.1／3.2 的四個預測長度平均，修正前的程式碼、單一 seed。</p><p class="note">連上後端後，這裡改讀結果檔，可以選任兩個變體比較。</p></div></div>`;return}
-  if(!RSV.data||force)try{RSV.data=await api('/api/summary')}catch(e){p.innerHTML=`<p>${esc(e.message)}</p>`;return}
-  const D=RSV.data,dss=Object.keys(D),bbs=META.backbones,vs=META.variants,sel=(id,v)=>`<select id="${id}">${vs.map(x=>`<option ${x===v?'selected':''}>${x}</option>`).join('')}</select>`;
-  const rel=RSV.mode==='rel',noBase=Object.keys(DS).filter(k=>!D[k]?.SNaive&&META.datasets[k]?.available!==false),BL=['Naive','Mean'];
-  const table=rel?heat(dss,[...bbs,...BL],(k,b)=>[D[k]?.SNaive?.base,D[k]?.[b]?.[BL.includes(b)?'base':RSV.a]],RSV.a,'SNaive')
-    :heat(dss,bbs,(k,b)=>[D[k]?.[b]?.[RSV.b],D[k]?.[b]?.[RSV.a]],RSV.a,RSV.b);
+  const rel=RSV.mode==='rel',ref=rel?'SNaive':RSV.b,key=RSV.a+'|'+ref;
+  if(!RSV.data||force||RSV.key!==key)try{RSV.data=await api(`/api/compare?a=${encodeURIComponent(RSV.a)}&b=${encodeURIComponent(ref)}`);RSV.key=key;
+      if(rel||force||!RSV.has)RSV.has=await api('/api/compare?a=base&b=SNaive')}catch(e){p.innerHTML=`<p>${esc(e.message)}</p>`;return}
+  const D=RSV.data,dss=[...new Set([...Object.keys(D),...Object.keys(RSV.has||{})])].sort(),bbs=META.backbones,vs=META.variants,sel=(id,v)=>`<select id="${id}">${vs.map(x=>`<option ${x===v?'selected':''}>${x}</option>`).join('')}</select>`;
+  const BL=['Naive','Mean'],withBase=new Set(Object.keys(RSV.has||{})),noBase=Object.keys(DS).filter(k=>!withBase.has(k)&&META.datasets[k]?.available!==false);
+  const get=(k,b)=>{const c=D[k]?.[b];return c?[c[0],c[1]]:[null,null]};
+  const table=heat(dss.filter(k=>D[k]||rel),rel?[...bbs,...BL]:bbs,get,RSV.a,ref);
   const text=rel?`<p><strong>綠色 = ${esc(RSV.a)} 比季節性 naive（SNaive：重複上一個週期）好。</strong>紅色代表訓練出來的模型還輸給不用訓練的基準。Naive、Mean 兩欄是另外兩個基準本身。</p>
-      <p class="note">週期比 seq_len 長的資料（Weather 144 &gt; 96、ILI 52 &gt; 36）SNaive 退回 Naive。跨資料集的幾何平均在 collect_results.py 的 summary.md。</p>`
-    :`<p><strong>綠色 = ${esc(RSV.a)} 比 ${esc(RSV.b)} 好。</strong>每格是所有預測長度與 seed 的平均 test MSE。</p><p class="note">只算 run_matrix 預設設定的 run（model_id 沒有 _cfg- 標籤）。顯著性檢定用 collect_results.py。</p>`;
+      <p class="note">只拿同一個資料集、seq_len、預測長度都有 SNaive 的 run 來比（滑鼠移到格子上看平均值）。週期比 seq_len 長的資料（Weather 144 &gt; 96、ILI 52 &gt; 36）SNaive 退回 Naive。跨資料集的幾何平均在 collect_results.py 的 summary.md。</p>`
+    :`<p><strong>綠色 = ${esc(RSV.a)} 比 ${esc(RSV.b)} 好。</strong>每格只平均兩個變體都跑過的 run（同資料集、seq_len、預測長度、seed）的 test MSE。</p><p class="note">只算 run_matrix 預設設定的 run（model_id 沒有 _cfg- 標籤）。顯著性檢定用 collect_results.py。</p>`;
   p.innerHTML=`<div class="ctl"><label for="rm">檢視</label><select id="rm"><option value="pair" ${rel?'':'selected'}>兩個變體互比</option><option value="rel" ${rel?'selected':''}>相對 SNaive 基準</option></select>
     <label for="ra">比較</label>${sel('ra',RSV.a)}${rel?'':`<label for="rb">相對於</label>${sel('rb',RSV.b)}`}<button id="rr">重新讀取</button>
     <button id="rbase" title="Naive / SNaive / Mean：不用訓練，幾秒算完">計算基準${noBase.length?`（${noBase.length} 個資料集還沒有）`:''}</button></div>`+
-    (dss.length?`<div class="flex">${table}<div style="max-width:380px">${text}</div></div>`
-      :'<p>結果檔裡還沒有符合命名規則的 run。跑完排程後回來按「重新讀取」。</p>');
+    (Object.keys(D).length?`<div class="flex">${table}<div style="max-width:380px">${text}</div></div>`
+      :`<p>${rel?'還沒有可以和 SNaive 配對的 run：先按「計算基準」，再跑模型。':'結果檔裡還沒有兩個變體都跑過的 run。跑完排程後回來按「重新讀取」。'}</p>`);
   p.querySelector('#rm').onchange=e=>{RSV.mode=e.target.value;res()};
   p.querySelector('#ra').onchange=e=>{RSV.a=e.target.value;res()};p.querySelector('#rb')?.addEventListener('change',e=>{RSV.b=e.target.value;res()});p.querySelector('#rr').onclick=()=>res(true);
   p.querySelector('#rbase').onclick=async()=>{const want=noBase.length?noBase:Object.keys(DS).filter(k=>META.datasets[k]?.available!==false);

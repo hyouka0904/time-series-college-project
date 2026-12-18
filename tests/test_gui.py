@@ -117,6 +117,23 @@ class ConfigTest(unittest.TestCase):
             self.assertIsNone(runs.lookup('ETTh1_96_96_DLinear_dwt_s2022', done))
             self.assertEqual(runs.summary(d), {'ETTh1': {'DLinear': {'dwt': .4, 'base': .5}}})
 
+    def test_compare_uses_matched_runs_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            lines = []
+            for mid, m in [('ETTh1_96_96_SNaive_base_s0', 0.5), ('ETTh1_96_720_SNaive_base_s0', 1.5),
+                           ('ETTh1_96_96_Naive_base_s0', 1.0),
+                           ('ETTh1_96_96_DLinear_dwt_s1', 0.4),       # only the short horizon
+                           ('ETTh1_96_96_DLinear_base_s1', 0.45), ('ETTh1_96_720_DLinear_base_s1', 9.0),
+                           ('ETTh1_96_96_DLinear_dwt_s1_cfg-pq', 0.1)]:  # tagged: left out
+                lines.append(f'long_term_forecast_{mid}_X_ETTh1_x  \nmse:{m}, mae:0.3\n\n')
+            with open(os.path.join(d, runs.RESULT_FILE), 'w') as f:
+                f.write(''.join(lines))
+            rel = runs.compare('dwt', 'SNaive', d)
+            self.assertEqual(rel['ETTh1']['DLinear'], [0.5, 0.4, 1])   # not SNaive's mean over 96 and 720
+            self.assertEqual(rel['ETTh1']['Naive'], [0.5, 1.0, 1])
+            pair = runs.compare('dwt', 'base', d)
+            self.assertEqual(pair['ETTh1']['DLinear'], [0.45, 0.4, 1])  # base's 720 run has no dwt partner
+
     def test_dataset_sample(self):
         with tempfile.TemporaryDirectory() as d:
             os.makedirs(os.path.join(d, 'dataset', 'ETT-small'))

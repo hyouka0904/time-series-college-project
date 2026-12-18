@@ -85,6 +85,11 @@ def make_handler(sched, info):
                     return self._send(200, sched.snapshot())
                 if u.path == '/api/summary':
                     return self._send(200, runs.summary(sched.root))
+                if u.path == '/api/compare':
+                    a, b = q.get('a', [''])[0], q.get('b', [''])[0]
+                    if a not in runs.VARIANTS or (b != 'SNaive' and b not in runs.VARIANTS):
+                        raise ValueError(b)
+                    return self._send(200, runs.compare(a, b, sched.root))
                 if u.path == '/api/log':
                     with sched.lock:
                         _, r = self._run_of(q)

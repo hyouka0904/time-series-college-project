@@ -38,11 +38,13 @@ def test_relative_to_seasonal_naive():
              f'long_term_forecast_ETTh1_96_192_DLinear_dwt_s1{TAIL}  \nmse:0.9, mae:0.4\n\n']
     for m, v in (('SNaive', 0.8), ('Naive', 1.6)):
         lines.append(f'{baselines.setting("ETTh1", 96, 96, m, "ETTh1", "M")[1]}  \nmse:{v}, mae:0.8\n\n')
+    lines.append(f'{baselines.setting("ETTh1", 192, 96, "SNaive", "ETTh1", "M")[1]}  \nmse:9.9, mae:0.8\n\n')  # other seq_len
     df = cr.add_relative(cr.parse(write(''.join(lines))))
     assert set(df.backbone) == {'DLinear', 'SNaive', 'Naive'}
-    r = df.set_index(['backbone', 'pred_len', 'seed'])['rel_mse']
-    assert r[('DLinear', 96, 1)] == 0.5 and r[('Naive', 96, 0)] == 2.0
-    assert r[('DLinear', 192, 1)] != r[('DLinear', 192, 1)]  # no SNaive at 192: NaN
+    r = df.set_index(['backbone', 'seq_len', 'pred_len', 'seed'])['rel_mse']
+    assert r[('DLinear', 96, 96, 1)] == 0.5 and r[('Naive', 96, 96, 0)] == 2.0  # not mixed with the seq_len 192 SNaive
+    assert r[('DLinear', 96, 192, 1)] != r[('DLinear', 96, 192, 1)]  # no SNaive at 192: NaN
+    assert len(df[df.backbone == 'SNaive']) == 2  # runs differing only in seq_len are both kept
     assert abs(cr.geomean(df[df.backbone == 'DLinear'].rel_mse) - 0.25) < 1e-9  # sqrt(0.5 * 0.125)
 
 
