@@ -67,7 +67,7 @@
 |---|---|---|---|
 | D1 | 論文對照 | `doc/model_audit.md` 第三節每個 ⬜ 的模型：讀上游 README 連結的論文（arXiv / OpenReview），和 `models/<名稱>.py` 比對架構、正規化、預設超參數。把 ⬜ 改成 ✅ 或 ❌，附差異說明；確定是 bug 的另外修並寫進第一節。先做專題會用到的五個 backbone（DLinear、TSMixer、Transformer、Autoformer、iTransformer）和 WPMixer | 🔄 codex 完成第三節；Claude 補查出 4 個遺漏並修正（見上），`scripts/paper_checks.py` 26 個重跑：21 個完成，與論文差距多在 ±0.03 內（見 `doc/model_audit.md` 第四節）；FEDformer-f 720 空卡重跑完成（+0.000）；FEDformer-w ×4 在空的 6 GiB 卡上仍 OOM（batch 32 需要超過 5.4 GiB），需要更大的卡；Crossformer、MICN 由使用者提供 PDF 後核對完成（Crossformer 嵌入/填補/截取修正，MICN 補 mean 模式） |
 | D2 | 報告修正（不用等結果的部分） | 照 `doc/report_review.md` 的 B（方法描述與實際程式不一致）、C（引用）、D（用詞與寫作）改報告草稿。B 的 batch/patience 要先等使用者決定（見「待決事項」） | ✅ 照實際值（batch 32、patience 3）改報告；B、C、D 全部完成，上傳為 Drive 的「專題_修正.docx」（原檔不動）。表 3.2 原檔沒有任何粗體，已刪掉「優於 baseline 者以粗體表示」；在 Word 裡按 F9 更新欄位不會改變編號 |
-| D3 | 報告修正（要等結果的部分） | T5 跑完後照 `doc/report_review.md` 的 A 改結論：小波的貢獻看 `dwt` 對 `norm`；表格報 3 個 seed 的平均±標準差和 Wilcoxon p 值；頻譜統計和 Spearman ρ；成本數據 | ⬜ |
+| D3 | 報告修正（要等結果的部分） | T5 跑完後照 `doc/report_review.md` 的 A 改結論：小波的貢獻看 `dwt` 對 `norm`；表格報 3 個 seed 的平均±標準差和 Wilcoxon p 值；頻譜統計和 Spearman ρ；成本數據 | ✅ 2026-12-23 依 3 個 seed 結果改寫並覆蓋 Drive 的「專題_修正.docx」（舊版移到垃圾桶，30 天內可還原）：研究方法新增四種變體說明與「原版本的問題與本次修正」（程式錯誤、正規化歸因、單次實驗無檢定、未回答緒論問題、成本無數據、設定不一致）；表 3.1／3.2 換成 3 個 seed 平均並刪掉 ETTm1／ETTm2 列（P1 未跑）與原本標示「優於 baseline」的底線；新增表 3.3–3.6（各變體平均、配對檢定、依模型拆開、成本）；圖 3.1／3.2 改成 dwt 對 base、dwt 對 norm；摘要、討論、結論改寫；運算環境改成 GTX 1660 Ti |
 | D4 | 新增模型（使用者要求，與專題無關） | 從作者程式移植 CycleNet、TQNet、SparseTSF、FITS、TimeBase、SOFTS、xPatch、TimeKAN、TimeBridge、DUET，見 `doc/model_audit.md` 第五節；`python scripts/paper_checks.py --cases CycleNet TQNet SparseTSF FITS TimeBase SOFTS xPatch TimeKAN TimeBridge` | ✅ 程式與 CPU 測試完成（`tests/test_added_models.py`）；9 個 ETTh1 論文對照完成（2026-12-19）：差距多在 ±0.01 內，TimeBase +0.020 最大（見 `doc/model_audit.md` 第五節）。DUET 的論文數字是 TFB 協定，不放進對照 |
 
 ### 功能改進（2026-12-18 使用者要求：參考 GitHub 上同類專案，六項全做，文件與導覽同步）
@@ -152,4 +152,4 @@ dwt／cnn 對 norm，依 backbone 拆開（各 60 對）：
 - Autoformer 在 ETTh1 加 norm／dwt／cnn 都變差 24–33%（base 0.506）。Transformer base 在 ETTh2 發散（3.750），各變體都正常。
 - 和 SNaive 比：Exchange 所有訓練的模型都輸 SNaive（相對 1.037 以上），Naive 0.969 最好。
 - 頻譜／資料特性與 dwt 增益的 Spearman：高頻能量占比 ρ=−0.60（p=0.29）；水準漂移、尺度變化 ρ=0.90（p=0.037），只有 5 個資料集，不能當結論。
-- 成本：DWT／CNN 讓 Transformer、Autoformer、iTransformer 參數加倍、每 epoch 慢 14–85%；DLinear 參數減半（37k → 19k）。
+- 成本：DWT／CNN 讓 Transformer、Autoformer、iTransformer 參數加倍、每 epoch 比 base 慢 14–65%；DLinear 參數減半（37k → 19k）。
