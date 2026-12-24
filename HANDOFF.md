@@ -42,7 +42,7 @@
 | T5a | 頻率特性 | `python scripts/dwt_vs_cnn/spectral_stats.py` | ✅ 12-19（另跑了 `data_traits.py`、`baselines.py`） |
 | T5 | 彙整 P0 | `python scripts/dwt_vs_cnn/collect_results.py`，把 `results_dwt_vs_cnn/summary.md` 貼到下方「最新結果」 | ✅ 3 個 seed 正式彙整（2026-12-22），見「最新結果」 |
 | T6 | P1：ETTm1/ETTm2 | `python scripts/dwt_vs_cnn/run_matrix.py --preset p1 --keep_going` | ⬜ |
-| T7 | P1 消融：plain（不正規化、不轉換、不傳時間特徵）、無 norm 的 DWT、隨機初始化的 CNN | `python scripts/dwt_vs_cnn/run_matrix.py --preset p1_ablation --keep_going` | ⬜ |
+| T7 | P1 消融：plain（不正規化、不轉換、不傳時間特徵）、無 norm 的 DWT、隨機初始化的 CNN | `python scripts/dwt_vs_cnn/run_matrix.py --preset p1_ablation --keep_going` | 🔄 2026-12-24 16:58 開始，900 個 run 分四段：4 個 backbone 720 個；Autoformer pred 96/192/336 共 108 個；ILI 36 個；pred 720 用 batch 16 的 36 個（同 P0 規則）。預估約 4 天 |
 | T8 | 再彙整並 commit 結果 | 重跑 T5；commit `results_dwt_vs_cnn/`、`result_long_term_forecast.txt`、`cost_long_term_forecast.txt`（不要 commit `checkpoints/`、`results/`、`test_results/`） | ⬜ |
 
 實驗規則：
