@@ -207,6 +207,10 @@ def tag(n):
     return '-'.join(parts)
 
 
+# DataLoader workers per run, as run_matrix.py: run.py's default 10 runs out of RAM with several slots
+NUM_WORKERS = 4
+
+
 def build_runs(n, no_gpu=False, graph_dir=None):
     """One entry per (pred_len, seed): model_id and the run.py arguments (without the interpreter).
 
@@ -227,7 +231,7 @@ def build_runs(n, no_gpu=False, graph_dir=None):
                     '--d_model', str(n['d_model']), '--e_layers', str(n['e_layers']), '--d_layers', '1', '--factor', '3',
                     '--batch_size', str(n['batch_size']), '--train_epochs', str(n['epochs']),
                     '--patience', str(n['patience']), '--learning_rate', str(n['lr']),
-                    '--seed', str(seed), '--des', 'Exp', '--itr', '1']
+                    '--seed', str(seed), '--des', 'Exp', '--itr', '1', '--num_workers', str(NUM_WORKERS)]
             if n['variant'] == 'graph':
                 argv += ['--model', 'Graph', '--graph_spec', spec_path(n, graph_dir or os.path.join(ROOT, 'gui_state', 'graphs'))]
             else:

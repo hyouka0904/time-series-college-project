@@ -137,7 +137,7 @@ Flow: `run.py` parses every argument (one flat argparse namespace shared by all 
 
 ## Gotchas
 
-- `run.py`'s parser is `build_parser()` (tests import it). `--num_workers` defaults to 10; `run_matrix.py` passes 4, `reproduce.py` 0, `gui/runs.py:build_runs` none yet (HANDOFF G2).
+- `run.py`'s parser is `build_parser()` (tests import it). `--num_workers` defaults to 10; `run_matrix.py` and `gui/runs.py:build_runs` (`NUM_WORKERS`) pass 4, `reproduce.py` 0.
 - TSMixer now applies RevIN by default (`--use_norm 1`, paper setting), so its `base` variant is already normalised; old reports' TSMixer baseline was not. Checkpoints from before the audit fixes (TSMixer, FreTS, FEDformer, Koopa, TimeFilter, ...) must be retrained.
 - Local machine: GTX 1660 Ti, 6 GiB. Large batches OOM (WPMixer ran at 64 instead of 256; Autoformer at pred_len 720 does not fit batch 32 even on an empty card, FEDformer-w neither when anything else holds GPU memory); the HANDOFF rule is to change batch size for every variant of a comparison together.
 - Models ported from their authors' code (CycleNet, TQNet, SparseTSF, FITS, TimeBase, SOFTS, xPatch, TimeKAN, TimeBridge, DUET; `doc/model_audit.md` section 5): CycleNet/TQNet need `--cycle`, and `data_provider/data_loader.py:add_cycle_index` then appends the cycle position as a last time-mark column for those two models only. An extra training loss goes in the model's `aux_loss` attribute (set only in train mode); the long-term loop adds it. FITS returns `seq_len + pred_len` steps (the loop keeps the last `pred_len`).

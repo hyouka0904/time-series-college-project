@@ -10,7 +10,7 @@
 |---|---|
 | `gui/static/index.html` | 整個前端，一個自含的檔案（HTML + CSS + JS，沒有建置步驟） |
 | `gui/server.py` | `ThreadingHTTPServer`：提供頁面和 `/api/*`；`serve()` 給測試用 |
-| `gui/runs.py` | 不 import torch：設定驗證（`normalize`）、指令產生（`build_runs`、`tag`）、結果查詢（`finished`、`lookup`、`summary`、`compare`、`forecast`）、資料特性與取樣 |
+| `gui/runs.py` | 不 import torch：設定驗證（`normalize`）、指令產生（`build_runs`、`tag`；每個 run 帶 `--num_workers` `NUM_WORKERS`=4，和 `run_matrix.py` 一樣，不進 model_id）、結果查詢（`finished`、`lookup`、`summary`、`compare`、`forecast`）、資料特性與取樣 |
 | `gui/scheduler.py` | 排程器，見 [scheduler.md](scheduler.md) |
 | `gui/fake_run.py` | `--fake` 模式和測試用的假 run.py |
 | `layers/graph_spec.py`、`models/Graph.py` | 節點圖，見 [gui-graph.md](gui-graph.md) |
@@ -91,4 +91,3 @@ TSLIB_REAL_GUI=1 python -m pytest tests/test_gui_real.py            # 透過 GUI
 
 - 頁面是一個近千行的檔案，沒有模組化；改之前先用上表找到區段。
 - 示範模式的結果比較用的是 114 上報告的舊數字，只用來展示介面。
-- GUI 產生的指令還沒帶 `--num_workers`（HANDOFF G2）。

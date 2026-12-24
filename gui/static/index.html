@@ -480,7 +480,7 @@ function cmdPane(A){
   --data ${c.ds.data} --features ${c.ds.features} --seq_len ${c.ds.seq_len} --label_len ${ll} --pred_len ${pl} \\
   --enc_in ${ch} --dec_in ${ch} --c_out ${c.ds.features==='MS'?1:ch} --d_model ${c.bb.d_model} --e_layers ${c.bb.e_layers} \\
   ${prob?model.replace('--model ','--model Prob --prob_head '+prob+' --prob_model '):model}${extra} \\
-  --train_epochs ${c.tr.epochs} --batch_size ${c.tr.bs} --learning_rate ${c.tr.lr} --patience ${c.tr.patience} --seed ${s} \\
+  --train_epochs ${c.tr.epochs} --batch_size ${c.tr.bs} --learning_rate ${c.tr.lr} --patience ${c.tr.patience} --seed ${s} --num_workers 4 \\
   --model_id ${c.ds.data}_${c.ds.seq_len}_${pl}_${bbName}_${c.variant}_s${s}${[c.variant==='graph'?'g<雜湊>':'',prob?'p'+{quantile:'q',gaussian:'g',student_t:'t'}[prob]:''].filter(Boolean).map((t,i)=>(i?'-':'_cfg-')+t).join('')} --itr 1`;
   const n=c.ds.pred.length*seeds.length;
   const warn=c.variant==='graph'?'<p class="note">Graph 模型：圖存成 JSON 規格（gui_state/graphs/），run.py 依規格逐節點建模，所以各頻段可以用不同 backbone，也能用形狀工具。每個 backbone 用自己節點上的 d_model、e_layers。</p>':'';

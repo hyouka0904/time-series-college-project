@@ -57,6 +57,7 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(a[a.index('--backbone_model') + 1], 'DLinear')
         self.assertEqual(a[a.index('--label_len') + 1], '48')
         self.assertNotIn('--wavelet', a)
+        self.assertEqual(a[a.index('--num_workers') + 1], '4')  # not run.py's default 10
 
     def test_non_default_settings_are_tagged(self):
         r = runs.build_runs(runs.normalize(cfg(dwt__wavelet='haar', bb__d_model=256)))[0]

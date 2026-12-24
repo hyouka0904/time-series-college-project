@@ -58,7 +58,7 @@
 |---|---|---|---|
 | G1 | GUI 本機驗證（可以和 T3 一起做） | `python gui/server.py --open`。在畫布接 DWT 範本 → 加入排程 → 確認排程器顯示 epoch 進度、loss 曲線和 log；暫停單一實驗時用 `nvidia-smi` 確認行程結束、恢復後從頭重跑；完成後「預測檢視」讀得到 pred/true。再排一個「每頻段不同 backbone」範本，確認是用 `--model Graph` 跑完。最後用手機或縮窄的視窗看一次版面 | ⬜ |
 | G0 | 拔掉全域「暫停排程」 | Windows 沒有 SIGSTOP，行為不一致；只保留單一實驗的暫停 | ✅ e17ab73 |
-| G2 | GUI 產生的指令要帶 `--num_workers` | `gui/runs.py:build_runs` 沒有傳 `--num_workers`，所以會用 run.py 的預設 10，記憶體小的機器容易 OOM。改成和 `run_matrix.py` 一樣預設 4，在 `tests/test_gui.py` 補一個斷言，然後跑 `python -m pytest tests/test_gui.py` | ⬜ |
+| G2 | GUI 產生的指令要帶 `--num_workers` | `gui/runs.py:build_runs` 沒有傳 `--num_workers`，所以會用 run.py 的預設 10，記憶體小的機器容易 OOM。改成和 `run_matrix.py` 一樣預設 4，在 `tests/test_gui.py` 補一個斷言，然後跑 `python -m pytest tests/test_gui.py` | ✅ `gui/runs.py:NUM_WORKERS`=4，頁面示範指令同步；`pytest tests` 232 passed, 1 skipped |
 | G3 | Graph 模型的 GPU 驗證 | 用 G1 排的 Graph job 確認在 GPU 上跑完、沒有裝置不一致的錯誤。Graph 的結果在 `collect_results.py` 裡是變體 `graph+g<雜湊>`，**不要**和 P0 主表混在一起 | ⬜ |
 
 ### 文件

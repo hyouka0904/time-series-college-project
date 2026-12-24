@@ -67,6 +67,6 @@ mse:0.39, mae:0.41, dtw:Not calculated[, crps:…, cov80:…, width80:…]
 
 ## 已知限制
 
-- `--num_workers` 預設 10；`run_matrix.py` 傳 4、`reproduce.py` 傳 0，GUI 還沒傳（HANDOFF G2）。
+- `--num_workers` 預設 10；`run_matrix.py` 和 GUI（`gui/runs.py:NUM_WORKERS`）傳 4、`reproduce.py` 傳 0。
 - `Dockerfile` 的 `PYTHONPATH` 指向 `/workspace/Time-Series-Library`，但 repo 被複製到 `/workspace`；要在 repo 根目錄執行。
 - 舊的 checkpoint（審查修正前的 TSMixer、FEDformer 等）要重新訓練，見 `doc/model_audit.md`。
