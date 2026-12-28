@@ -41,8 +41,8 @@
 | T4 | **P0 主實驗**（1200 runs） | `python scripts/dwt_vs_cnn/run_matrix.py --preset p0 --keep_going` | ✅ 1200 個全部完成（12-22 21:47）。seed 2021：Autoformer 720 的 16 個用 batch 16；seed 2022、2023：Autoformer 720 的 32 個直接用 batch 16。12-20 背景程序因系統記憶體不足（使用者另開的 jupyter-lab 占 22 GiB）被停掉一次，475/800 時中斷，重啟後只補跑缺的 |
 | T5a | 頻率特性 | `python scripts/dwt_vs_cnn/spectral_stats.py` | ✅ 12-19（另跑了 `data_traits.py`、`baselines.py`） |
 | T5 | 彙整 P0 | `python scripts/dwt_vs_cnn/collect_results.py`，把 `results_dwt_vs_cnn/summary.md` 貼到下方「最新結果」 | ✅ 3 個 seed 正式彙整（2026-12-22），見「最新結果」 |
-| T6 | P1：ETTm1/ETTm2 | `python scripts/dwt_vs_cnn/run_matrix.py --preset p1 --keep_going` | ⬜ |
-| T7 | P1 消融：plain（不正規化、不轉換、不傳時間特徵）、無 norm 的 DWT、隨機初始化的 CNN | `python scripts/dwt_vs_cnn/run_matrix.py --preset p1_ablation --keep_going` | 🔄 2026-12-24 16:58 開始，900 個 run 分四段：4 個 backbone 720 個；Autoformer pred 96/192/336 共 108 個；ILI 36 個；pred 720 用 batch 16 的 36 個（同 P0 規則）。預估約 4 天 |
+| T6 | P1：ETTm1/ETTm2 | `python scripts/dwt_vs_cnn/run_matrix.py --preset p1 --keep_going` | 🔄 2026-12-29 開始，480 個 run 分三段：4 個 backbone 384 個；Autoformer pred 96/192/336 共 72 個；pred 720 用 batch 16 的 24 個 |
+| T7 | P1 消融：plain（不正規化、不轉換、不傳時間特徵）、無 norm 的 DWT、隨機初始化的 CNN | `python scripts/dwt_vs_cnn/run_matrix.py --preset p1_ablation --keep_going` | ✅ 900 個全部完成（12-29 00:50），結果見「最新結果」的消融段落；Autoformer 720 的 36 個用 batch 16 |
 | T8 | 再彙整並 commit 結果 | 重跑 T5；commit `results_dwt_vs_cnn/`、`result_long_term_forecast.txt`、`cost_long_term_forecast.txt`（不要 commit `checkpoints/`、`results/`、`test_results/`） | ⬜ |
 
 實驗規則：
@@ -120,7 +120,7 @@
 
 ## 失敗的 run（T4、T6、T7 填寫）
 
-- T4：Autoformer pred_len 720 全部用 batch 16（seed 2021 的 16 個先在 batch 32 OOM 後重跑；seed 2022、2023 的 32 個直接用 batch 16）。依規則同一組 4 個變體一起改（model_id 不含 batch，彙整時要記得這 48 個是 batch 16）。
+- T4：Autoformer pred_len 720 全部用 batch 16（seed 2021 的 16 個先在 batch 32 OOM 後重跑；seed 2022、2023 的 32 個直接用 batch 16）。依規則同一組變體一起改（model_id 不含 batch，彙整時要記得這些是 batch 16）。T7 的 36 個、T6 的 24 個也一樣用 batch 16。
 
 ## 最新結果（T5 填寫）
 
@@ -153,3 +153,20 @@ dwt／cnn 對 norm，依 backbone 拆開（各 60 對）：
 - 和 SNaive 比：Exchange 所有訓練的模型都輸 SNaive（相對 1.037 以上），Naive 0.969 最好。
 - 頻譜／資料特性與 dwt 增益的 Spearman：高頻能量占比 ρ=−0.60（p=0.29）；水準漂移、尺度變化 ρ=0.90（p=0.037），只有 5 個資料集，不能當結論。
 - 成本：DWT／CNN 讓 Transformer、Autoformer、iTransformer 參數加倍、每 epoch 比 base 慢 14–65%；DLinear 參數減半（37k → 19k）。
+
+**T7 消融（2026-12-29，3 個 seed，300 對）**。plain＝不正規化、不轉換、不傳時間特徵（單一分支）；dwt_nonorm＝不正規化的 DWT；cnn_rand＝隨機初始化的 CNN。plain 和 dwt_nonorm 都不傳時間特徵，所以「小波本身」看 dwt_nonorm 對 plain：
+
+| 比較 | 勝場 | MSE 變化中位數 | Wilcoxon p |
+|---|---|---|---|
+| plain 對 base | 101/300 | +0.0% | 0.82 |
+| **dwt_nonorm 對 plain**（只有小波，沒有正規化） | 85/300 | +3.4% | 7e-11 |
+| dwt 對 dwt_nonorm（小波之上加正規化） | 214/300 | −5.5% | 2e-21 |
+| norm 對 plain | 160/300 | −0.0% | 2e-7 |
+| cnn_rand 對 cnn（隨機初始化對 db2 初始化） | 114/300 | +1.2% | 4e-7 |
+| cnn_rand 對 norm | 99/300 | +1.9% | 2e-9 |
+
+- 沒有正規化時，小波分解本身讓結果變差：dwt_nonorm 對 plain 在 DLinear、TSMixer、iTransformer 顯著變差（iTransformer 中位數 +18%，Exchange 從 0.352 變成 1.000），Transformer、Autoformer 不顯著。和 P0 的結論一致：進步來自正規化，不是小波。
+- 小波之上加正規化很重要（dwt 勝 dwt_nonorm 214/300）。
+- 可學習濾波器從 db2 初始化比隨機初始化好（cnn 勝 186/300），隨機初始化的 CNN 學不到比 db2 更好的分解。
+- plain 對 base 在 DLinear、TSMixer 完全相同（DLinear 不用時間特徵，TSMixer 自帶 RevIN）；差別只在 Transformer／Autoformer／iTransformer 拿掉時間特徵。
+
